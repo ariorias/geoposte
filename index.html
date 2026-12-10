@@ -1,0 +1,2346 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0F172A" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="GeoPoste Campo" />
+  <meta name="referrer" content="strict-origin-when-cross-origin" />
+  <title>GeoPoste Campo — Relevamiento Móvil de Postes</title>
+
+  <!-- Leaflet 1.9.4 CSS vía CDN -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+
+  <style>
+    :root {
+      --bg-dark: #0F172A;
+      --bg-surface: #FFFFFF;
+      --bg-muted: #F1F5F9;
+      --text-main: #0F172A;
+      --text-muted: #475569;
+      --border: #CBD5E1;
+      --primary: #1D4ED8;
+      --primary-dark: #1E40AF;
+      --accent: #0EA5E9;
+      --success: #16A34A;
+      --success-bg: #DCFCE7;
+      --warn: #EA580C;
+      --warn-bg: #FFEDD5;
+      --danger: #DC2626;
+      --danger-bg: #FEE2E2;
+      --amber: #F59E0B;
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+      --safe-top: env(safe-area-inset-top, 0px);
+      --radius: 12px;
+      --shadow-lg: 0 10px 28px rgba(15, 23, 42, 0.28);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Arial, sans-serif;
+      background: var(--bg-dark);
+      color: var(--text-main);
+    }
+
+    /* Mapa a pantalla completa */
+    #map {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+      background: #1E293B;
+    }
+
+    /* Barra superior flotante (HUD de obra y distanciómetro en vivo) */
+    .top-hud {
+      position: fixed;
+      top: calc(10px + var(--safe-top));
+      left: 10px;
+      right: 10px;
+      z-index: 500;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      pointer-events: none;
+    }
+
+    .hud-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      pointer-events: none;
+    }
+
+    .brand-pill {
+      pointer-events: auto;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(15, 23, 42, 0.92);
+      color: #FFFFFF;
+      padding: 7px 12px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+      max-width: 65%;
+      backdrop-filter: blur(8px);
+      cursor: pointer;
+    }
+
+    .brand-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: #22C55E;
+      flex-shrink: 0;
+    }
+
+    .brand-text {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    .brand-title {
+      font-size: 13px;
+      font-weight: 800;
+      letter-spacing: 0.2px;
+      line-height: 1.1;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .brand-sub {
+      font-size: 10.5px;
+      color: #CBD5E1;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .layer-toggle-group {
+      pointer-events: auto;
+      display: flex;
+      background: rgba(15, 23, 42, 0.92);
+      border-radius: 999px;
+      padding: 3px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+    }
+
+    .layer-btn {
+      border: none;
+      background: transparent;
+      color: #CBD5E1;
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 6px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+
+    .layer-btn.active {
+      background: var(--primary);
+      color: #FFFFFF;
+    }
+
+    /* Distanciómetro en vivo desde el último poste */
+    .rangefinder-pill {
+      pointer-events: auto;
+      align-self: flex-start;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(15, 23, 42, 0.90);
+      color: #FFFFFF;
+      padding: 5px 11px;
+      border-radius: 10px;
+      font-size: 12px;
+      font-weight: 700;
+      border: 1.5px solid rgba(56, 189, 248, 0.55);
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.3);
+    }
+
+    .rangefinder-pill.warn {
+      background: rgba(194, 65, 12, 0.95);
+      border-color: #FED7AA;
+    }
+
+    .rangefinder-pill .acc-badge {
+      font-size: 11px;
+      font-weight: 600;
+      color: #93C5FD;
+      border-left: 1px solid rgba(255, 255, 255, 0.25);
+      padding-left: 7px;
+    }
+
+    /* Botones flotantes laterales derechos */
+    .map-fab-stack {
+      position: fixed;
+      right: 10px;
+      top: calc(108px + var(--safe-top));
+      z-index: 500;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .fab-btn {
+      width: 46px;
+      height: 46px;
+      border-radius: 12px;
+      border: 1.5px solid rgba(255, 255, 255, 0.2);
+      background: rgba(15, 23, 42, 0.92);
+      color: #FFFFFF;
+      font-size: 20px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+      cursor: pointer;
+    }
+
+    .fab-btn.active {
+      background: #0284C7;
+      border-color: #7DD3FC;
+      box-shadow: 0 0 0 3px rgba(14, 165, 233, 0.45);
+    }
+
+    /* Mira fija central para marcación manual precisa sin toques accidentales */
+    .crosshair-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 450;
+      pointer-events: none;
+      display: none;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .crosshair-overlay.visible {
+      display: flex;
+    }
+
+    .crosshair-reticle {
+      width: 42px;
+      height: 42px;
+      border-radius: 50%;
+      border: 3px solid #06B6D4;
+      background: rgba(6, 182, 212, 0.14);
+      box-shadow: 0 0 0 2px rgba(15, 23, 42, 0.85);
+      position: relative;
+      transform: translateY(-40px);
+    }
+
+    .crosshair-reticle::before,
+    .crosshair-reticle::after {
+      content: "";
+      position: absolute;
+      background: #06B6D4;
+    }
+
+    .crosshair-reticle::before {
+      width: 2px;
+      height: 16px;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+    }
+
+    .crosshair-reticle::after {
+      height: 2px;
+      width: 16px;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+    }
+
+    .crosshair-action-bar {
+      position: fixed;
+      left: 50%;
+      transform: translateX(-50%);
+      bottom: 245px;
+      z-index: 520;
+      display: none;
+      align-items: center;
+      gap: 8px;
+      background: rgba(15, 23, 42, 0.95);
+      padding: 8px 12px;
+      border-radius: 999px;
+      border: 1.5px solid #38BDF8;
+      box-shadow: var(--shadow-lg);
+      white-space: nowrap;
+    }
+
+    .crosshair-action-bar.visible {
+      display: flex;
+    }
+
+    /* Barra flotante de captura rápida (encima del bottom sheet) */
+    .capture-dock {
+      position: fixed;
+      left: 10px;
+      right: 10px;
+      bottom: calc(16px + var(--safe-bottom));
+      z-index: 600;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      pointer-events: none;
+    }
+
+    /* Bottom Sheet principal */
+    .bottom-sheet {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 650;
+      background: var(--bg-surface);
+      border-top-left-radius: 18px;
+      border-top-right-radius: 18px;
+      box-shadow: 0 -8px 30px rgba(15, 23, 42, 0.35);
+      display: flex;
+      flex-direction: column;
+      max-height: 82vh;
+      transition: transform 0.22s ease;
+      padding-bottom: var(--safe-bottom);
+    }
+
+    .bottom-sheet.collapsed .sheet-body {
+      display: none;
+    }
+
+    .sheet-handle-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 14px 6px;
+      border-bottom: 1px solid #E2E8F0;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .handle-grip {
+      width: 40px;
+      height: 4px;
+      border-radius: 999px;
+      background: #CBD5E1;
+      margin: 0 auto 4px;
+    }
+
+    .quick-capture-strip {
+      display: grid;
+      grid-template-columns: 1.45fr 1fr;
+      gap: 8px;
+      padding: 8px 12px;
+      background: #F8FAFC;
+      border-bottom: 1px solid #E2E8F0;
+    }
+
+    .btn-primary-gps {
+      border: none;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #1D4ED8, #2563EB);
+      color: #FFFFFF;
+      font-size: 13.5px;
+      font-weight: 800;
+      padding: 12px 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      cursor: pointer;
+      box-shadow: 0 4px 12px rgba(29, 78, 216, 0.35);
+      min-height: 48px;
+    }
+
+    .btn-primary-gps:active {
+      transform: scale(0.98);
+    }
+
+    .btn-manual-pin {
+      border: 2px solid #0284C7;
+      border-radius: 12px;
+      background: #FFFFFF;
+      color: #0369A1;
+      font-size: 13px;
+      font-weight: 800;
+      padding: 10px 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      cursor: pointer;
+      min-height: 48px;
+    }
+
+    .btn-manual-pin.active {
+      background: #0284C7;
+      color: #FFFFFF;
+    }
+
+    /* Pestañas del Bottom Sheet */
+    .sheet-tabs {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      background: #F1F5F9;
+      padding: 4px;
+      margin: 8px 12px 0;
+      border-radius: 10px;
+      gap: 4px;
+    }
+
+    .tab-btn {
+      border: none;
+      background: transparent;
+      color: #475569;
+      font-size: 12.5px;
+      font-weight: 700;
+      padding: 8px 4px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+
+    .tab-btn.active {
+      background: #FFFFFF;
+      color: var(--primary);
+      box-shadow: 0 1px 4px rgba(15, 23, 42, 0.12);
+    }
+
+    .sheet-body {
+      padding: 10px 14px 14px;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      flex: 1;
+    }
+
+    .tab-panel {
+      display: none;
+    }
+
+    .tab-panel.active {
+      display: block;
+    }
+
+    /* Medidor de vano en vivo */
+    .span-meter {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 9px 12px;
+      border-radius: 10px;
+      background: var(--success-bg);
+      color: #166534;
+      border: 1.5px solid #86EFAC;
+      font-size: 13px;
+      font-weight: 700;
+      margin-bottom: 10px;
+    }
+
+    .span-meter.warn {
+      background: var(--warn-bg);
+      color: #9A3412;
+      border-color: #FB923C;
+    }
+
+    .span-meter.neutral {
+      background: #EFF6FF;
+      color: #1E40AF;
+      border-color: #93C5FD;
+    }
+
+    /* Campos y chips táctiles grandes */
+    .field-label {
+      display: block;
+      font-size: 11.5px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      color: var(--text-muted);
+      margin: 10px 0 6px;
+    }
+
+    .chip-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+    }
+
+    .chip {
+      border: 1.5px solid var(--border);
+      background: #FFFFFF;
+      color: var(--text-main);
+      border-radius: 10px;
+      padding: 9px 12px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      min-height: 42px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: background 0.12s, border-color 0.12s;
+    }
+
+    .chip.selected {
+      background: var(--primary);
+      border-color: var(--primary-dark);
+      color: #FFFFFF;
+      box-shadow: 0 2px 6px rgba(29, 78, 216, 0.3);
+    }
+
+    .chip.quick-ref {
+      background: #F8FAFC;
+      border-style: dashed;
+      font-size: 12px;
+      padding: 7px 10px;
+      min-height: 36px;
+      color: #334155;
+    }
+
+    .chip.quick-ref:active {
+      background: #DBEAFE;
+      border-color: var(--primary);
+    }
+
+    .inline-row {
+      display: grid;
+      grid-template-columns: 110px 1fr;
+      gap: 8px;
+      align-items: end;
+    }
+
+    input[type="text"], input[type="number"] {
+      width: 100%;
+      border: 1.5px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 11px;
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text-main);
+      background: #FFFFFF;
+      outline: none;
+    }
+
+    input[type="text"]:focus, input[type="number"]:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.15);
+    }
+
+    .coord-readout {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11.5px;
+      color: var(--text-muted);
+      background: #F8FAFC;
+      border: 1px solid #E2E8F0;
+      border-radius: 8px;
+      padding: 7px 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .btn-block {
+      width: 100%;
+      border: none;
+      border-radius: 12px;
+      padding: 13px 14px;
+      font-size: 14px;
+      font-weight: 800;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 48px;
+      margin-top: 10px;
+    }
+
+    .btn-save {
+      background: var(--primary);
+      color: #FFFFFF;
+    }
+
+    .btn-export {
+      background: linear-gradient(135deg, #15803D, #16A34A);
+      color: #FFFFFF;
+      box-shadow: 0 5px 15px rgba(22, 163, 74, 0.35);
+      font-size: 14.5px;
+    }
+
+    .btn-secondary {
+      background: #F1F5F9;
+      color: var(--text-main);
+      border: 1.5px solid var(--border);
+    }
+
+    .btn-danger-outline {
+      background: #FFFFFF;
+      color: var(--danger);
+      border: 1.5px solid #FCA5A5;
+    }
+
+    /* Lista de postes */
+    .summary-strip {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+
+    .summary-card {
+      background: #F8FAFC;
+      border: 1px solid #E2E8F0;
+      border-radius: 10px;
+      padding: 8px;
+      text-align: center;
+    }
+
+    .summary-card .val {
+      font-size: 15px;
+      font-weight: 800;
+      color: var(--text-main);
+    }
+
+    .summary-card .lbl {
+      font-size: 10.5px;
+      color: var(--text-muted);
+      font-weight: 600;
+    }
+
+    .pole-item {
+      border: 1.5px solid #E2E8F0;
+      border-radius: 12px;
+      padding: 10px 11px;
+      margin-bottom: 8px;
+      background: #FFFFFF;
+    }
+
+    .pole-item.active {
+      border-color: var(--amber);
+      background: #FFFBEB;
+    }
+
+    .pole-item-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .pole-title {
+      font-size: 14px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .dist-pill {
+      font-size: 11px;
+      font-weight: 800;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: var(--success-bg);
+      color: #166534;
+    }
+
+    .dist-pill.warn {
+      background: var(--warn-bg);
+      color: #9A3412;
+    }
+
+    .pole-meta {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-top: 4px;
+      line-height: 1.35;
+    }
+
+    .pole-actions {
+      display: flex;
+      gap: 6px;
+      margin-top: 8px;
+      flex-wrap: wrap;
+    }
+
+    .mini-btn {
+      border: 1px solid var(--border);
+      background: #F8FAFC;
+      color: var(--text-main);
+      border-radius: 8px;
+      padding: 6px 9px;
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .mini-btn.danger {
+      color: var(--danger);
+      border-color: #FCA5A5;
+      background: #FEF2F2;
+    }
+
+    /* Overlay modal de promediado GPS (4s) */
+    .gps-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 900;
+      background: rgba(15, 23, 42, 0.72);
+      backdrop-filter: blur(4px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+
+    .gps-modal.visible {
+      display: flex;
+    }
+
+    .gps-card {
+      width: 100%;
+      max-width: 340px;
+      background: #FFFFFF;
+      border-radius: 18px;
+      padding: 22px 18px;
+      text-align: center;
+      box-shadow: var(--shadow-lg);
+    }
+
+    .gps-spinner {
+      width: 56px;
+      height: 56px;
+      margin: 0 auto 12px;
+      border-radius: 50%;
+      border: 5px solid #DBEAFE;
+      border-top-color: var(--primary);
+      animation: spin 0.9s linear infinite;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    .progress-track {
+      width: 100%;
+      height: 8px;
+      background: #E2E8F0;
+      border-radius: 999px;
+      overflow: hidden;
+      margin: 12px 0;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #1D4ED8, #0EA5E9);
+      transition: width 0.12s linear;
+    }
+
+    /* Toast flotante */
+    .toast {
+      position: fixed;
+      top: calc(96px + var(--safe-top));
+      left: 50%;
+      transform: translateX(-50%) translateY(-10px);
+      z-index: 950;
+      background: #0F172A;
+      color: #FFFFFF;
+      padding: 10px 16px;
+      border-radius: 12px;
+      font-size: 13px;
+      font-weight: 700;
+      box-shadow: var(--shadow-lg);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s, transform 0.2s;
+      max-width: 90vw;
+      text-align: center;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    .toast.warn {
+      background: #C2410C;
+    }
+
+    .toast.success {
+      background: #15803D;
+    }
+
+    /* Ocultar controles Leaflet innecesarios para dar espacio */
+    .leaflet-control-attribution {
+      font-size: 9px !important;
+      background: rgba(255, 255, 255, 0.72) !important;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Mapa Satelital Leaflet -->
+  <div id="map"></div>
+
+  <!-- HUD Superior -->
+  <div class="top-hud">
+    <div class="hud-row">
+      <div class="brand-pill" id="btnOpenProjectTab" title="Configurar obra">
+        <span class="brand-dot"></span>
+        <div class="brand-text">
+          <span class="brand-title">GeoPoste Campo</span>
+          <span class="brand-sub" id="hudProjectName">Obra sin nombre · 0 postes</span>
+        </div>
+      </div>
+
+      <div class="layer-toggle-group" role="group" aria-label="Capa base del mapa">
+        <button type="button" class="layer-btn active" id="btnLayerSat">Satélite</button>
+        <button type="button" class="layer-btn" id="btnLayerOsm">Calles</button>
+      </div>
+    </div>
+
+    <div class="hud-row">
+      <div class="rangefinder-pill" id="rangefinderPill" style="display:none;">
+        <span id="rangefinderText">GPS activo</span>
+        <span class="acc-badge" id="rangefinderAcc">±-- m</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Botones flotantes derechos -->
+  <div class="map-fab-stack">
+    <button type="button" class="fab-btn" id="btnLocateLive" title="Seguimiento GPS en vivo (Distanciómetro)">◎</button>
+    <button type="button" class="fab-btn" id="btnFitTrace" title="Centrar vista en la traza">⊞</button>
+    <button type="button" class="fab-btn active" id="btnStreetLabels" title="Nombres de calles sobre satélite">Aa</button>
+  </div>
+
+  <!-- Mira fija para modo manual preciso -->
+  <div class="crosshair-overlay" id="crosshairOverlay">
+    <div class="crosshair-reticle"></div>
+  </div>
+  <div class="crosshair-action-bar" id="crosshairBar">
+    <span style="color:#E2E8F0; font-size:12px; font-weight:700;">Tocá el mapa o usá la mira:</span>
+    <button type="button" id="btnDropAtCrosshair" style="border:none; background:#0EA5E9; color:#0F172A; font-weight:800; font-size:12px; padding:7px 12px; border-radius:999px; cursor:pointer;">
+      Clavar aquí
+    </button>
+  </div>
+
+  <!-- Bottom Sheet operable con una mano -->
+  <section class="bottom-sheet" id="bottomSheet">
+    <div class="sheet-handle-bar" id="sheetHandle">
+      <span style="font-size:12px; font-weight:800; color:#1E3A5F;" id="sheetSummaryText">Listo para relevar</span>
+      <div class="handle-grip" style="margin:0;"></div>
+      <span style="font-size:11.5px; font-weight:700; color:#1D4ED8;" id="sheetToggleLabel">Ocultar ▾</span>
+    </div>
+
+    <!-- Botonera siempre accesible de captura dual -->
+    <div class="quick-capture-strip">
+      <button type="button" class="btn-primary-gps" id="btnCaptureGps">
+        <span>📡</span>
+        <span>Capturar mi ubicación</span>
+      </button>
+      <button type="button" class="btn-manual-pin" id="btnToggleManualMode">
+        <span>📍</span>
+        <span id="manualModeLabel">Clavar en mapa</span>
+      </button>
+    </div>
+
+    <div class="sheet-body" id="sheetBody">
+      <div class="sheet-tabs" role="tablist">
+        <button type="button" class="tab-btn active" data-tab="panelForm" id="tabBtnForm">Poste actual</button>
+        <button type="button" class="tab-btn" data-tab="panelList" id="tabBtnList">Lista (0)</button>
+        <button type="button" class="tab-btn" data-tab="panelExport" id="tabBtnExport">Obra / KML</button>
+      </div>
+
+      <!-- TAB 1: Carga / Edición rápida de poste -->
+      <div class="tab-panel active" id="panelForm" style="margin-top:10px;">
+        <div class="span-meter neutral" id="spanMeter">
+          <span id="spanMeterText">Capturá el primer punto por GPS o en el mapa satelital</span>
+          <span id="spanMeterVal"></span>
+        </div>
+
+        <div class="inline-row">
+          <div>
+            <label class="field-label" for="inputPoleId" style="margin-top:0;">ID Poste</label>
+            <input type="text" id="inputPoleId" value="P1" autocomplete="off" />
+          </div>
+          <div>
+            <label class="field-label" style="margin-top:0;">Coordenada y método</label>
+            <div class="coord-readout">
+              <span id="formCoordsText">Sin coordenada</span>
+              <span id="formMethodBadge" style="font-weight:800; color:#1D4ED8;"></span>
+            </div>
+          </div>
+        </div>
+
+        <label class="field-label">Tipo de estructura</label>
+        <div class="chip-grid" id="chipsEstructura"></div>
+
+        <label class="field-label">Luminaria</label>
+        <div class="chip-grid" id="chipsLuminaria"></div>
+
+        <label class="field-label">Referencia rápida (un toque)</label>
+        <div class="chip-grid" id="chipsQuickRef">
+          <button type="button" class="chip quick-ref" data-ref="A 4.5m de línea municipal / Esquina">+ Esquina / L.M.</button>
+          <button type="button" class="chip quick-ref" data-ref="Frente a garaje / entrada vehicular">+ Frente Garaje</button>
+          <button type="button" class="chip quick-ref" data-ref="Cruce de calle">+ Cruce de Calle</button>
+          <button type="button" class="chip quick-ref" data-obs="Verificar poda de arbolado">+ Poda / Árbol</button>
+        </div>
+
+        <label class="field-label" for="inputRefEsquina">Referencia de esquina / vereda</label>
+        <input type="text" id="inputRefEsquina" placeholder="Ej.: A 4.5m de línea municipal" />
+
+        <label class="field-label" for="inputObs">Observaciones</label>
+        <input type="text" id="inputObs" placeholder="Ej.: Cordón libre para camión hidroelevador" />
+
+        <div style="display:grid; grid-template-columns: 1fr auto; gap:8px;">
+          <button type="button" class="btn-block btn-save" id="btnSavePole">
+            ✓ Guardar poste en la obra
+          </button>
+          <button type="button" class="btn-block btn-secondary" id="btnCancelEdit" style="display:none; width:auto; padding:0 14px;">
+            Nuevo
+          </button>
+        </div>
+      </div>
+
+      <!-- TAB 2: Lista editable de puntos cargados -->
+      <div class="tab-panel" id="panelList" style="margin-top:10px;">
+        <div class="summary-strip">
+          <div class="summary-card">
+            <div class="val" id="statCount">0</div>
+            <div class="lbl">Postes</div>
+          </div>
+          <div class="summary-card">
+            <div class="val" id="statDist">0.0 m</div>
+            <div class="lbl">Longitud</div>
+          </div>
+          <div class="summary-card">
+            <div class="val" id="statAlerts">0</div>
+            <div class="lbl">Vanos &gt; máx.</div>
+          </div>
+        </div>
+        <div id="polesListContainer"></div>
+      </div>
+
+      <!-- TAB 3: Configuración de obra y exportación KML -->
+      <div class="tab-panel" id="panelExport" style="margin-top:10px;">
+        <label class="field-label" for="inputObraName" style="margin-top:0;">Nombre de la obra</label>
+        <input type="text" id="inputObraName" placeholder="Ej.: Alumbrado LED - Av. Sarmiento" />
+
+        <div style="display:grid; grid-template-columns: 1.3fr 0.7fr; gap:8px;">
+          <div>
+            <label class="field-label" for="inputOperador">Técnico / Operador</label>
+            <input type="text" id="inputOperador" placeholder="Nombre del relevador" />
+          </div>
+          <div>
+            <label class="field-label" for="inputMaxSpan">Vano máx. (m)</label>
+            <input type="number" id="inputMaxSpan" value="35" min="10" max="150" step="1" />
+          </div>
+        </div>
+
+        <button type="button" class="btn-block btn-export" id="btnExportShareKml">
+          📤 FINALIZAR Y EXPORTAR OBRA (.KML)
+        </button>
+
+        <button type="button" class="btn-block btn-secondary" id="btnDownloadKmlDirect">
+          ⬇ Descargar archivo .KML directo
+        </button>
+
+        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px;">
+          <button type="button" class="btn-block btn-secondary" id="btnImportKml" style="font-size:12.5px;">
+            📂 Importar .KML
+          </button>
+          <button type="button" class="btn-block btn-danger-outline" id="btnNewProject" style="font-size:12.5px;">
+            🗑 Nueva obra
+          </button>
+        </div>
+        <input type="file" id="hiddenKmlInput" accept=".kml,application/vnd.google-earth.kml+xml,text/xml" style="display:none;" />
+
+        <p style="font-size:11.5px; color:#64748B; margin:12px 2px 2px; line-height:1.4;">
+          Guardado automático local (<strong>offline</strong>) activo. El archivo <code>.kml</code> exportado incluye
+          metadatos <code>ExtendedData</code> compatibles 100% con <strong>GeoPoste Pro</strong> en escritorio.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Modal de promediado GPS de 4 segundos -->
+  <div class="gps-modal" id="gpsModal">
+    <div class="gps-card">
+      <div class="gps-spinner"></div>
+      <div style="font-size:16px; font-weight:800; color:#0F172A;">Promediando GPS de precisión</div>
+      <div style="font-size:12.5px; color:#475569; margin-top:4px;" id="gpsModalStatus">
+        Mantené el celular firme sobre el cordón…
+      </div>
+      <div class="progress-track">
+        <div class="progress-fill" id="gpsProgressFill"></div>
+      </div>
+      <div style="font-size:12px; font-weight:700; color:#1D4ED8;" id="gpsModalStats">
+        0 lecturas válidas (≤ 15 m)
+      </div>
+      <button type="button" class="btn-block btn-secondary" id="btnCancelGps" style="margin-top:14px; min-height:42px;">
+        Cancelar
+      </button>
+    </div>
+  </div>
+
+  <!-- Toast de avisos -->
+  <div class="toast" id="toast"></div>
+
+  <!-- Leaflet 1.9.4 JS vía CDN -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+
+  <script>
+    (function () {
+      "use strict";
+
+      // =========================================================================
+      // CONSTANTES EXACTAS SINCRONIZADAS CON GEOPOSTE PRO (STREAMLIT)
+      // =========================================================================
+      const STORAGE_KEY = "geoposte_campo_state_v1";
+      const STRUCTURE_TYPES = [
+        "Hormigón 9m",
+        "Hormigón 7.5m",
+        "Columna Metálica",
+        "Poste Madera",
+        "Existente/Retención",
+      ];
+      const LUMINAIRE_TYPES = [
+        "LED 150W",
+        "LED 100W",
+        "Sin luminaria",
+        "Doble brazo",
+      ];
+      const DEFAULT_CENTER = [-26.8205, -65.2034]; // San Miguel de Tucumán
+      const GPS_DURATION_MS = 4000;
+      const GPS_MAX_ACCURACY_M = 15.0;
+
+      // =========================================================================
+      // ESTADO DE LA APLICACIÓN (PERSISTIDO EN LOCALSTORAGE)
+      // =========================================================================
+      let state = loadState();
+      let draftPoint = null;       // { lat, lon, metodo } pendiente de guardar
+      let editingIndex = null;     // índice en state.poles si se está editando
+      let manualMode = false;      // modo clavar en mapa activo
+      let liveWatchId = null;      // watchPosition para distanciómetro en vivo
+      let lastLivePos = null;      // { lat, lon, accuracy }
+      let captureWatchId = null;   // watchPosition para promediado de 4s
+      let captureTimerId = null;
+      let captureIntervalId = null;
+      let activeLayerMode = "sat"; // "sat" | "osm"
+      let streetLabelsVisible = true;
+
+      function defaultState() {
+        return {
+          obra: "Relevamiento Alumbrado Público",
+          operador: "",
+          maxSpanM: 35,
+          poles: [],
+        };
+      }
+
+      function loadState() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (!raw) return defaultState();
+          const parsed = JSON.parse(raw);
+          return {
+            obra: typeof parsed.obra === "string" ? parsed.obra : "Relevamiento Alumbrado Público",
+            operador: typeof parsed.operador === "string" ? parsed.operador : "",
+            maxSpanM: Number(parsed.maxSpanM) > 0 ? Number(parsed.maxSpanM) : 35,
+            poles: Array.isArray(parsed.poles) ? parsed.poles : [],
+          };
+        } catch (err) {
+          console.warn("Error leyendo localStorage:", err);
+          return defaultState();
+        }
+      }
+
+      function saveState() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        } catch (err) {
+          showToast("No se pudo guardar en memoria local", "warn");
+        }
+      }
+
+      // =========================================================================
+      // CÁLCULO GEODÉSICO EXACTO WGS84 (VINCENTY + FALLBACK HAVERSINE)
+      // =========================================================================
+      function geodesicDistanceM(lat1, lon1, lat2, lon2) {
+        const a = 6378137.0;
+        const f = 1 / 298.257223563;
+        const b = (1 - f) * a;
+        const toRad = (d) => (d * Math.PI) / 180;
+
+        const phi1 = toRad(lat1);
+        const phi2 = toRad(lat2);
+        const L = toRad(lon2 - lon1);
+
+        const U1 = Math.atan((1 - f) * Math.tan(phi1));
+        const U2 = Math.atan((1 - f) * Math.tan(phi2));
+        const sinU1 = Math.sin(U1), cosU1 = Math.cos(U1);
+        const sinU2 = Math.sin(U2), cosU2 = Math.cos(U2);
+
+        let lambda = L;
+        let iter = 0;
+        let sinSigma = 0, cosSigma = 0, sigma = 0, sinAlpha = 0, cosSqAlpha = 0, cos2SigmaM = 0;
+
+        while (iter++ < 100) {
+          const sinLambda = Math.sin(lambda);
+          const cosLambda = Math.cos(lambda);
+          sinSigma = Math.hypot(
+            cosU2 * sinLambda,
+            cosU1 * sinU2 - sinU1 * cosU2 * cosLambda
+          );
+          if (sinSigma === 0) return 0;
+          cosSigma = sinU1 * sinU2 + cosU1 * cosU2 * cosLambda;
+          sigma = Math.atan2(sinSigma, cosSigma);
+          sinAlpha = (cosU1 * cosU2 * sinLambda) / sinSigma;
+          cosSqAlpha = 1 - sinAlpha * sinAlpha;
+          cos2SigmaM = cosSqAlpha !== 0 ? cosSigma - (2 * sinU1 * sinU2) / cosSqAlpha : 0;
+          const C = (f / 16) * cosSqAlpha * (4 + f * (4 - 3 * cosSqAlpha));
+          const lambdaPrev = lambda;
+          lambda =
+            L +
+            (1 - C) *
+              f *
+              sinAlpha *
+              (sigma + C * sinSigma * (cos2SigmaM + C * cosSigma * (-1 + 2 * cos2SigmaM * cos2SigmaM)));
+          if (Math.abs(lambda - lambdaPrev) < 1e-12) break;
+        }
+
+        if (iter >= 100) {
+          // Fallback Haversine si no converge
+          const dLat = toRad(lat2 - lat1);
+          const dLon = toRad(lon2 - lon1);
+          const h =
+            Math.sin(dLat / 2) ** 2 +
+            Math.cos(phi1) * Math.cos(phi2) * Math.sin(dLon / 2) ** 2;
+          return 2 * 6371008.8 * Math.asin(Math.sqrt(h));
+        }
+
+        const uSq = (cosSqAlpha * (a * a - b * b)) / (b * b);
+        const A = 1 + (uSq / 16384) * (4096 + uSq * (-768 + uSq * (320 - 175 * uSq)));
+        const B = (uSq / 1024) * (256 + uSq * (-128 + uSq * (74 - 47 * uSq)));
+        const deltaSigma =
+          B *
+          sinSigma *
+          (cos2SigmaM +
+            (B / 4) *
+              (cosSigma * (-1 + 2 * cos2SigmaM * cos2SigmaM) -
+                (B / 6) * cos2SigmaM * (-3 + 4 * sinSigma * sinSigma) * (-3 + 4 * cos2SigmaM * cos2SigmaM)));
+        return b * A * (sigma - deltaSigma);
+      }
+
+      function nextPoleId() {
+        let maxNum = 0;
+        for (const p of state.poles) {
+          const m = String(p.ID_Poste || "").match(/(\d+)$/);
+          if (m) maxNum = Math.max(maxNum, parseInt(m[1], 10));
+        }
+        return "P" + Math.max(maxNum + 1, state.poles.length + 1);
+      }
+
+      function escapeXml(str) {
+        return String(str ?? "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&apos;");
+      }
+
+      function escapeHtml(str) {
+        return String(str ?? "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+
+      // =========================================================================
+      // INICIALIZACIÓN DEL MAPA LEAFLET
+      // =========================================================================
+      const map = L.map("map", {
+        center: DEFAULT_CENTER,
+        zoom: 17,
+        maxZoom: 21,
+        zoomControl: false,
+      });
+
+      const esriSat = L.tileLayer(
+        "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+        {
+          maxNativeZoom: 19,
+          maxZoom: 21,
+          attribution: "Esri, Maxar",
+        }
+      ).addTo(map);
+
+      const esriLabels = L.tileLayer(
+        "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}",
+        {
+          maxNativeZoom: 19,
+          maxZoom: 21,
+          opacity: 0.85,
+          attribution: "Esri",
+        }
+      ).addTo(map);
+
+      // Esri World Street Map: mapa callejero nítido con sentidos de circulación y manzanas (sin API key ni bloqueo 403 en file:// o HTTPS)
+      const osmLayer = L.tileLayer(
+        "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
+        {
+          maxNativeZoom: 19,
+          maxZoom: 21,
+          attribution: "Tiles © Esri — Street Map",
+        }
+      );
+
+      const spansLayerGroup = L.layerGroup().addTo(map);
+      const labelsLayerGroup = L.layerGroup().addTo(map);
+      const polesLayerGroup = L.layerGroup().addTo(map);
+      const draftLayerGroup = L.layerGroup().addTo(map);
+      const liveGpsLayerGroup = L.layerGroup().addTo(map);
+
+      // =========================================================================
+      // REFERENCIAS DOM
+      // =========================================================================
+      const el = {
+        hudProjectName: document.getElementById("hudProjectName"),
+        rangefinderPill: document.getElementById("rangefinderPill"),
+        rangefinderText: document.getElementById("rangefinderText"),
+        rangefinderAcc: document.getElementById("rangefinderAcc"),
+        btnLayerSat: document.getElementById("btnLayerSat"),
+        btnLayerOsm: document.getElementById("btnLayerOsm"),
+        btnLocateLive: document.getElementById("btnLocateLive"),
+        btnFitTrace: document.getElementById("btnFitTrace"),
+        btnStreetLabels: document.getElementById("btnStreetLabels"),
+        crosshairOverlay: document.getElementById("crosshairOverlay"),
+        crosshairBar: document.getElementById("crosshairBar"),
+        btnDropAtCrosshair: document.getElementById("btnDropAtCrosshair"),
+        bottomSheet: document.getElementById("bottomSheet"),
+        sheetHandle: document.getElementById("sheetHandle"),
+        sheetSummaryText: document.getElementById("sheetSummaryText"),
+        sheetToggleLabel: document.getElementById("sheetToggleLabel"),
+        btnCaptureGps: document.getElementById("btnCaptureGps"),
+        btnToggleManualMode: document.getElementById("btnToggleManualMode"),
+        manualModeLabel: document.getElementById("manualModeLabel"),
+        tabBtnForm: document.getElementById("tabBtnForm"),
+        tabBtnList: document.getElementById("tabBtnList"),
+        tabBtnExport: document.getElementById("tabBtnExport"),
+        spanMeter: document.getElementById("spanMeter"),
+        spanMeterText: document.getElementById("spanMeterText"),
+        spanMeterVal: document.getElementById("spanMeterVal"),
+        inputPoleId: document.getElementById("inputPoleId"),
+        formCoordsText: document.getElementById("formCoordsText"),
+        formMethodBadge: document.getElementById("formMethodBadge"),
+        chipsEstructura: document.getElementById("chipsEstructura"),
+        chipsLuminaria: document.getElementById("chipsLuminaria"),
+        inputRefEsquina: document.getElementById("inputRefEsquina"),
+        inputObs: document.getElementById("inputObs"),
+        btnSavePole: document.getElementById("btnSavePole"),
+        btnCancelEdit: document.getElementById("btnCancelEdit"),
+        statCount: document.getElementById("statCount"),
+        statDist: document.getElementById("statDist"),
+        statAlerts: document.getElementById("statAlerts"),
+        polesListContainer: document.getElementById("polesListContainer"),
+        inputObraName: document.getElementById("inputObraName"),
+        inputOperador: document.getElementById("inputOperador"),
+        inputMaxSpan: document.getElementById("inputMaxSpan"),
+        btnExportShareKml: document.getElementById("btnExportShareKml"),
+        btnDownloadKmlDirect: document.getElementById("btnDownloadKmlDirect"),
+        btnImportKml: document.getElementById("btnImportKml"),
+        hiddenKmlInput: document.getElementById("hiddenKmlInput"),
+        btnNewProject: document.getElementById("btnNewProject"),
+        gpsModal: document.getElementById("gpsModal"),
+        gpsModalStatus: document.getElementById("gpsModalStatus"),
+        gpsModalStats: document.getElementById("gpsModalStats"),
+        gpsProgressFill: document.getElementById("gpsProgressFill"),
+        btnCancelGps: document.getElementById("btnCancelGps"),
+        toast: document.getElementById("toast"),
+      };
+
+      // =========================================================================
+      // TOAST Y CHIPS TÁCTILES
+      // =========================================================================
+      let toastTimer = null;
+      function showToast(msg, variant = "") {
+        el.toast.textContent = msg;
+        el.toast.className = "toast show " + variant;
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          el.toast.classList.remove("show");
+        }, 3200);
+      }
+
+      let selectedEstructura = STRUCTURE_TYPES[0];
+      let selectedLuminaria = LUMINAIRE_TYPES[0];
+
+      function buildChips(container, items, getSelected, onSelect) {
+        container.innerHTML = "";
+        for (const item of items) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "chip" + (getSelected() === item ? " selected" : "");
+          btn.textContent = item;
+          btn.addEventListener("click", () => {
+            onSelect(item);
+            buildChips(container, items, getSelected, onSelect);
+          });
+          container.appendChild(btn);
+        }
+      }
+
+      function refreshFormChips() {
+        buildChips(el.chipsEstructura, STRUCTURE_TYPES, () => selectedEstructura, (v) => {
+          selectedEstructura = v;
+        });
+        buildChips(el.chipsLuminaria, LUMINAIRE_TYPES, () => selectedLuminaria, (v) => {
+          selectedLuminaria = v;
+        });
+      }
+
+      document.querySelectorAll("#chipsQuickRef .chip").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const refVal = btn.getAttribute("data-ref");
+          const obsVal = btn.getAttribute("data-obs");
+          if (refVal) {
+            const cur = el.inputRefEsquina.value.trim();
+            el.inputRefEsquina.value = cur ? cur + " · " + refVal : refVal;
+          }
+          if (obsVal) {
+            const cur = el.inputObs.value.trim();
+            el.inputObs.value = cur ? cur + " · " + obsVal : obsVal;
+          }
+          showToast("Referencia agregada");
+        });
+      });
+
+      // =========================================================================
+      // NAVEGACIÓN DE PESTAÑAS Y BOTTOM SHEET
+      // =========================================================================
+      function switchTab(panelId) {
+        document.querySelectorAll(".tab-btn").forEach((b) => {
+          b.classList.toggle("active", b.getAttribute("data-tab") === panelId);
+        });
+        document.querySelectorAll(".tab-panel").forEach((p) => {
+          p.classList.toggle("active", p.id === panelId);
+        });
+        expandSheet();
+      }
+
+      document.querySelectorAll(".tab-btn").forEach((btn) => {
+        btn.addEventListener("click", () => switchTab(btn.getAttribute("data-tab")));
+      });
+
+      document.getElementById("btnOpenProjectTab").addEventListener("click", () => {
+        switchTab("panelExport");
+      });
+
+      function expandSheet() {
+        el.bottomSheet.classList.remove("collapsed");
+        el.sheetToggleLabel.textContent = "Ocultar ▾";
+      }
+
+      function collapseSheet() {
+        el.bottomSheet.classList.add("collapsed");
+        el.sheetToggleLabel.textContent = "Abrir ▴";
+      }
+
+      el.sheetHandle.addEventListener("click", () => {
+        if (el.bottomSheet.classList.contains("collapsed")) expandSheet();
+        else collapseSheet();
+      });
+
+      // =========================================================================
+      // RENDERIZADO DEL MAPA, POLILÍNEAS, COTAS Y LISTA
+      // =========================================================================
+      function poleColor(pole, isEditing) {
+        if (isEditing) return "#F59E0B";
+        if (pole.Tipo_Estructura === "Existente/Retención") return "#0F766E";
+        if (pole.Luminaria === "Sin luminaria") return "#475569";
+        if (pole.Luminaria === "Doble brazo") return "#7C3AED";
+        return "#1D4ED8";
+      }
+
+      function renderAll() {
+        spansLayerGroup.clearLayers();
+        labelsLayerGroup.clearLayers();
+        polesLayerGroup.clearLayers();
+        draftLayerGroup.clearLayers();
+
+        const maxSpan = Number(state.maxSpanM) || 35;
+        let totalDist = 0;
+        let exceededCount = 0;
+        const segDistances = [0];
+
+        // 1. Polilíneas y cotas de distancia entre postes consecutivos
+        for (let i = 0; i < state.poles.length - 1; i++) {
+          const p1 = state.poles[i];
+          const p2 = state.poles[i + 1];
+          const d = geodesicDistanceM(p1.Latitud, p1.Longitud, p2.Latitud, p2.Longitud);
+          totalDist += d;
+          segDistances.push(d);
+
+          const isExceeded = d > maxSpan;
+          const isDup = d < 2.0;
+          if (isExceeded) exceededCount++;
+
+          const lineColor = isExceeded ? "#EF4444" : isDup ? "#F97316" : "#22C55E";
+          const badgeBg = isExceeded ? "#DC2626" : isDup ? "#EA580C" : "#0F172A";
+          const badgeBorder = isExceeded ? "#FCA5A5" : isDup ? "#FDBA74" : "#22C55E";
+          const badgeTxt = (isExceeded || isDup ? "⚠ " : "") + d.toFixed(1) + " m";
+
+          L.polyline(
+            [
+              [p1.Latitud, p1.Longitud],
+              [p2.Latitud, p2.Longitud],
+            ],
+            { color: "#0F172A", weight: 7, opacity: 0.6, interactive: false }
+          ).addTo(spansLayerGroup);
+
+          L.polyline(
+            [
+              [p1.Latitud, p1.Longitud],
+              [p2.Latitud, p2.Longitud],
+            ],
+            {
+              color: lineColor,
+              weight: 4.5,
+              opacity: 0.95,
+              dashArray: isDup ? "6 6" : null,
+              interactive: false,
+            }
+          ).addTo(spansLayerGroup);
+
+          const midLat = (p1.Latitud + p2.Latitud) / 2;
+          const midLon = (p1.Longitud + p2.Longitud) / 2;
+          const labelIcon = L.divIcon({
+            className: "",
+            iconSize: [0, 0],
+            html: `<div style="pointer-events:none;transform:translate(-50%,-50%);display:inline-block;background:${badgeBg};color:#fff;font-size:11px;font-weight:800;padding:2px 6px;border-radius:999px;border:1.5px solid ${badgeBorder};white-space:nowrap;box-shadow:0 2px 5px rgba(0,0,0,0.5);">${badgeTxt}</div>`,
+          });
+          L.marker([midLat, midLon], { icon: labelIcon, interactive: false }).addTo(labelsLayerGroup);
+        }
+
+        // 2. Marcadores arrastrables de postes
+        state.poles.forEach((pole, idx) => {
+          const isEditing = editingIndex === idx;
+          const bg = poleColor(pole, isEditing);
+          const sz = isEditing ? 32 : 26;
+          const hasLum = pole.Luminaria !== "Sin luminaria";
+          const lumDot = hasLum
+            ? `<span style="position:absolute;top:-3px;right:-3px;width:9px;height:9px;border-radius:50%;background:#FACC15;border:1.2px solid #0F172A;"></span>`
+            : "";
+
+          const icon = L.divIcon({
+            className: "",
+            iconSize: [sz, sz],
+            iconAnchor: [sz / 2, sz / 2],
+            html: `<div style="position:relative;width:${sz}px;height:${sz}px;border-radius:50%;background:${bg};border:2.2px solid #FFFFFF;color:#FFFFFF;font-size:10.5px;font-weight:800;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 7px rgba(0,0,0,0.55);">${escapeHtml(pole.ID_Poste)}${lumDot}</div>`,
+          });
+
+          const marker = L.marker([pole.Latitud, pole.Longitud], {
+            icon,
+            draggable: true,
+          }).addTo(polesLayerGroup);
+
+          marker.on("click", () => {
+            startEditPole(idx);
+          });
+
+          marker.on("dragend", (ev) => {
+            const ll = ev.target.getLatLng();
+            state.poles[idx].Latitud = Number(ll.lat.toFixed(6));
+            state.poles[idx].Longitud = Number(ll.lng.toFixed(6));
+            if (!String(state.poles[idx].Metodo_Captura || "").includes("Ajustado")) {
+              state.poles[idx].Metodo_Captura =
+                (state.poles[idx].Metodo_Captura || "Manual") + " (Ajustado)";
+            }
+            saveState();
+            if (editingIndex === idx) {
+              draftPoint = {
+                lat: state.poles[idx].Latitud,
+                lon: state.poles[idx].Longitud,
+                metodo: state.poles[idx].Metodo_Captura,
+              };
+              updateFormSpanMeter();
+            }
+            renderAll();
+            showToast(`${pole.ID_Poste} reubicado sobre el cordón`, "success");
+          });
+        });
+
+        // 3. Marcador borrador (punto nuevo aún no guardado)
+        if (draftPoint && editingIndex === null) {
+          const draftIcon = L.divIcon({
+            className: "",
+            iconSize: [30, 30],
+            iconAnchor: [15, 15],
+            html: `<div style="width:30px;height:30px;border-radius:50%;background:rgba(6,182,212,0.28);border:3px solid #06B6D4;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 2px #0F172A;"><div style="width:8px;height:8px;border-radius:50%;background:#06B6D4;"></div></div>`,
+          });
+          const dm = L.marker([draftPoint.lat, draftPoint.lon], {
+            icon: draftIcon,
+            draggable: true,
+          }).addTo(draftLayerGroup);
+
+          dm.on("dragend", (ev) => {
+            const ll = ev.target.getLatLng();
+            draftPoint.lat = Number(ll.lat.toFixed(6));
+            draftPoint.lon = Number(ll.lng.toFixed(6));
+            if (!draftPoint.metodo.includes("Ajustado")) {
+              draftPoint.metodo += " (Ajustado)";
+            }
+            updateFormSpanMeter();
+            renderDraftLink();
+          });
+
+          renderDraftLink();
+        }
+
+        // 4. Actualizar HUD, resumen y lista
+        el.hudProjectName.textContent = `${state.obra || "Obra"} · ${state.poles.length} postes`;
+        el.sheetSummaryText.textContent = `${state.poles.length} postes · ${totalDist.toFixed(1)} m`;
+        el.tabBtnList.textContent = `Lista (${state.poles.length})`;
+        el.statCount.textContent = String(state.poles.length);
+        el.statDist.textContent = `${totalDist.toFixed(1)} m`;
+        el.statAlerts.textContent = String(exceededCount);
+        el.statAlerts.style.color = exceededCount > 0 ? "#DC2626" : "#16A34A";
+
+        renderPolesList(segDistances, maxSpan);
+        updateLiveRangefinder();
+      }
+
+      function renderDraftLink() {
+        if (!draftPoint || editingIndex !== null || state.poles.length === 0) return;
+        const prev = state.poles[state.poles.length - 1];
+        const d = geodesicDistanceM(prev.Latitud, prev.Longitud, draftPoint.lat, draftPoint.lon);
+        const isWarn = d > (Number(state.maxSpanM) || 35);
+        L.polyline(
+          [
+            [prev.Latitud, prev.Longitud],
+            [draftPoint.lat, draftPoint.lon],
+          ],
+          {
+            color: isWarn ? "#F97316" : "#06B6D4",
+            weight: 3.5,
+            dashArray: "7 6",
+            interactive: false,
+          }
+        ).addTo(draftLayerGroup);
+      }
+
+      function renderPolesList(segDistances, maxSpan) {
+        if (state.poles.length === 0) {
+          el.polesListContainer.innerHTML =
+            `<div style="text-align:center;color:#64748B;font-size:13px;padding:18px 8px;">Todavía no cargaste postes.<br>Usá <strong>Capturar mi ubicación</strong> o <strong>Clavar en mapa</strong>.</div>`;
+          return;
+        }
+
+        el.polesListContainer.innerHTML = "";
+        state.poles.forEach((p, idx) => {
+          const card = document.createElement("div");
+          card.className = "pole-item" + (editingIndex === idx ? " active" : "");
+
+          let distBadge = `<span class="dist-pill" style="background:#EFF6FF;color:#1D4ED8;">Inicio</span>`;
+          if (idx > 0) {
+            const d = segDistances[idx];
+            const warn = d > maxSpan || d < 2;
+            distBadge = `<span class="dist-pill ${warn ? "warn" : ""}">${warn ? "⚠ " : ""}+${d.toFixed(1)} m desde ${escapeHtml(state.poles[idx - 1].ID_Poste)}</span>`;
+          }
+
+          card.innerHTML = `
+            <div class="pole-item-head">
+              <div class="pole-title">#${idx + 1} · ${escapeHtml(p.ID_Poste)}</div>
+              ${distBadge}
+            </div>
+            <div class="pole-meta">
+              <strong>${escapeHtml(p.Tipo_Estructura)}</strong> · ${escapeHtml(p.Luminaria)}<br>
+              ${p.Referencia_Esquina ? `Ref.: ${escapeHtml(p.Referencia_Esquina)}<br>` : ""}
+              ${p.Observaciones ? `Obs.: ${escapeHtml(p.Observaciones)}<br>` : ""}
+              <span style="font-family:monospace;font-size:11px;">${p.Latitud.toFixed(6)}, ${p.Longitud.toFixed(6)} · ${escapeHtml(p.Metodo_Captura || "Campo")}</span>
+            </div>
+            <div class="pole-actions">
+              <button type="button" class="mini-btn" data-act="center">🎯 Ver</button>
+              <button type="button" class="mini-btn" data-act="edit">✏️ Editar</button>
+              ${idx > 0 ? `<button type="button" class="mini-btn" data-act="up">↑</button>` : ""}
+              ${idx < state.poles.length - 1 ? `<button type="button" class="mini-btn" data-act="down">↓</button>` : ""}
+              <button type="button" class="mini-btn danger" data-act="del">🗑 Eliminar</button>
+            </div>
+          `;
+
+          card.querySelector('[data-act="center"]').addEventListener("click", () => {
+            map.setView([p.Latitud, p.Longitud], Math.max(map.getZoom(), 19));
+            collapseSheet();
+          });
+          card.querySelector('[data-act="edit"]').addEventListener("click", () => {
+            startEditPole(idx);
+          });
+          const btnUp = card.querySelector('[data-act="up"]');
+          if (btnUp) {
+            btnUp.addEventListener("click", () => {
+              [state.poles[idx - 1], state.poles[idx]] = [state.poles[idx], state.poles[idx - 1]];
+              normalizeOrder();
+              saveState();
+              renderAll();
+            });
+          }
+          const btnDown = card.querySelector('[data-act="down"]');
+          if (btnDown) {
+            btnDown.addEventListener("click", () => {
+              [state.poles[idx + 1], state.poles[idx]] = [state.poles[idx], state.poles[idx + 1]];
+              normalizeOrder();
+              saveState();
+              renderAll();
+            });
+          }
+          card.querySelector('[data-act="del"]').addEventListener("click", () => {
+            if (!confirm(`¿Eliminar el poste ${p.ID_Poste}?`)) return;
+            state.poles.splice(idx, 1);
+            normalizeOrder();
+            if (editingIndex === idx) resetFormForNew();
+            saveState();
+            renderAll();
+            showToast(`Poste ${p.ID_Poste} eliminado`);
+          });
+
+          el.polesListContainer.appendChild(card);
+        });
+      }
+
+      function normalizeOrder() {
+        state.poles.forEach((p, idx) => {
+          p.Orden = idx + 1;
+        });
+      }
+
+      // =========================================================================
+      // FORMULARIO DE CARGA Y EDICIÓN DE POSTE
+      // =========================================================================
+      function updateFormSpanMeter() {
+        const maxSpan = Number(state.maxSpanM) || 35;
+        if (!draftPoint) {
+          el.formCoordsText.textContent = "Sin coordenada";
+          el.formMethodBadge.textContent = "";
+          el.spanMeter.className = "span-meter neutral";
+          el.spanMeterText.textContent = "Capturá un punto por GPS o en el mapa satelital";
+          el.spanMeterVal.textContent = "";
+          return;
+        }
+
+        el.formCoordsText.textContent = `${draftPoint.lat.toFixed(6)}, ${draftPoint.lon.toFixed(6)}`;
+        el.formMethodBadge.textContent = draftPoint.metodo || "";
+
+        // Poste anterior de referencia
+        const prevIdx = editingIndex !== null ? editingIndex - 1 : state.poles.length - 1;
+        if (prevIdx < 0 || !state.poles[prevIdx]) {
+          el.spanMeter.className = "span-meter neutral";
+          el.spanMeterText.textContent = "Primer poste de la traza (Progresiva 0.0 m)";
+          el.spanMeterVal.textContent = "0.0 m";
+          return;
+        }
+
+        const prev = state.poles[prevIdx];
+        const dist = geodesicDistanceM(prev.Latitud, prev.Longitud, draftPoint.lat, draftPoint.lon);
+        const isWarn = dist > maxSpan || dist < 2.0;
+
+        el.spanMeter.className = "span-meter " + (isWarn ? "warn" : "");
+        if (dist > maxSpan) {
+          el.spanMeterText.textContent = `⚠ Distancia desde ${prev.ID_Poste} supera ${maxSpan} m`;
+        } else if (dist < 2.0) {
+          el.spanMeterText.textContent = `⚠ Muy cerca de ${prev.ID_Poste} (< 2 m)`;
+        } else {
+          el.spanMeterText.textContent = `Distancia desde ${prev.ID_Poste}`;
+        }
+        el.spanMeterVal.textContent = `${dist.toFixed(1)} m`;
+      }
+
+      function setDraftLocation(lat, lon, metodo, zoomIn = true) {
+        editingIndex = null;
+        draftPoint = {
+          lat: Number(lat.toFixed(6)),
+          lon: Number(lon.toFixed(6)),
+          metodo,
+        };
+        el.inputPoleId.value = nextPoleId();
+        el.inputRefEsquina.value = "";
+        el.inputObs.value = "";
+        el.btnSavePole.textContent = "✓ Guardar poste en la obra";
+        el.btnCancelEdit.style.display = "none";
+
+        updateFormSpanMeter();
+        renderAll();
+        if (zoomIn) {
+          map.setView([draftPoint.lat, draftPoint.lon], Math.max(map.getZoom(), 19));
+        }
+        switchTab("panelForm");
+      }
+
+      function startEditPole(idx) {
+        const p = state.poles[idx];
+        if (!p) return;
+        editingIndex = idx;
+        draftPoint = {
+          lat: p.Latitud,
+          lon: p.Longitud,
+          metodo: p.Metodo_Captura || "Campo",
+        };
+        el.inputPoleId.value = p.ID_Poste;
+        selectedEstructura = STRUCTURE_TYPES.includes(p.Tipo_Estructura) ? p.Tipo_Estructura : STRUCTURE_TYPES[0];
+        selectedLuminaria = LUMINAIRE_TYPES.includes(p.Luminaria) ? p.Luminaria : LUMINAIRE_TYPES[0];
+        refreshFormChips();
+        el.inputRefEsquina.value = p.Referencia_Esquina || "";
+        el.inputObs.value = p.Observaciones || "";
+        el.btnSavePole.textContent = `✓ Actualizar ${p.ID_Poste}`;
+        el.btnCancelEdit.style.display = "inline-flex";
+
+        updateFormSpanMeter();
+        renderAll();
+        map.panTo([p.Latitud, p.Longitud]);
+        switchTab("panelForm");
+      }
+
+      function resetFormForNew() {
+        editingIndex = null;
+        draftPoint = null;
+        el.inputPoleId.value = nextPoleId();
+        el.inputRefEsquina.value = "";
+        el.inputObs.value = "";
+        el.btnSavePole.textContent = "✓ Guardar poste en la obra";
+        el.btnCancelEdit.style.display = "none";
+        updateFormSpanMeter();
+        renderAll();
+      }
+
+      el.btnCancelEdit.addEventListener("click", resetFormForNew);
+
+      el.btnSavePole.addEventListener("click", () => {
+        if (!draftPoint) {
+          showToast("Primero capturá una ubicación por GPS o en el mapa", "warn");
+          return;
+        }
+        const poleId = el.inputPoleId.value.trim() || nextPoleId();
+        const record = {
+          Orden: editingIndex !== null ? editingIndex + 1 : state.poles.length + 1,
+          ID_Poste: poleId,
+          Latitud: draftPoint.lat,
+          Longitud: draftPoint.lon,
+          Tipo_Estructura: selectedEstructura,
+          Luminaria: selectedLuminaria,
+          Referencia_Esquina: el.inputRefEsquina.value.trim(),
+          Observaciones: el.inputObs.value.trim(),
+          Metodo_Captura: draftPoint.metodo || "Campo",
+        };
+
+        if (editingIndex !== null) {
+          state.poles[editingIndex] = record;
+          showToast(`Poste ${poleId} actualizado`, "success");
+        } else {
+          state.poles.push(record);
+          showToast(`Poste ${poleId} guardado`, "success");
+        }
+
+        normalizeOrder();
+        saveState();
+        resetFormForNew();
+        setManualMode(false);
+      });
+
+      // =========================================================================
+      // MODO 1: PROMEDIADO GPS INTELIGENTE (4s, PONDERADO POR 1/σ², FILTRO ≤15m)
+      // =========================================================================
+      function stopGpsCapture() {
+        if (captureWatchId !== null) {
+          navigator.geolocation.clearWatch(captureWatchId);
+          captureWatchId = null;
+        }
+        clearTimeout(captureTimerId);
+        clearInterval(captureIntervalId);
+        el.gpsModal.classList.remove("visible");
+      }
+
+      el.btnCancelGps.addEventListener("click", () => {
+        stopGpsCapture();
+        showToast("Captura GPS cancelada");
+      });
+
+      el.btnCaptureGps.addEventListener("click", () => {
+        if (!("geolocation" in navigator)) {
+          showToast("Este navegador no soporta GPS. Usá 'Clavar en mapa'.", "warn");
+          return;
+        }
+        setManualMode(false);
+
+        const allSamples = [];
+        const goodSamples = [];
+        const startedAt = Date.now();
+
+        el.gpsModal.classList.add("visible");
+        el.gpsProgressFill.style.width = "0%";
+        el.gpsModalStatus.textContent = "Tomando lecturas satelitales de alta precisión (4 s)…";
+        el.gpsModalStats.textContent = "Esperando señal GPS…";
+
+        captureIntervalId = setInterval(() => {
+          const elapsed = Date.now() - startedAt;
+          const pct = Math.min(100, (elapsed / GPS_DURATION_MS) * 100);
+          el.gpsProgressFill.style.width = pct.toFixed(0) + "%";
+        }, 100);
+
+        captureWatchId = navigator.geolocation.watchPosition(
+          (pos) => {
+            const { latitude, longitude, accuracy } = pos.coords;
+            const acc = Number(accuracy) || 99;
+            const sample = { lat: latitude, lon: longitude, acc };
+            allSamples.push(sample);
+            if (acc <= GPS_MAX_ACCURACY_M) {
+              goodSamples.push(sample);
+            }
+            const bestAcc = Math.min(...allSamples.map((s) => s.acc));
+            el.gpsModalStats.textContent = `${goodSamples.length} lecturas ≤15m (${allSamples.length} total) · Mejor ±${bestAcc.toFixed(1)} m`;
+          },
+          (err) => {
+            stopGpsCapture();
+            const msg =
+              err.code === 1
+                ? "Permiso de ubicación denegado. Habilitá el GPS en el navegador (requiere HTTPS)."
+                : "No se pudo obtener señal GPS. Probá 'Clavar en mapa'.";
+            showToast(msg, "warn");
+          },
+          { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
+        );
+
+        captureTimerId = setTimeout(() => {
+          stopGpsCapture();
+          if (allSamples.length === 0) {
+            showToast("Sin lecturas GPS en 4s. Usá 'Clavar en mapa' o reintentá a cielo abierto.", "warn");
+            return;
+          }
+
+          if (goodSamples.length > 0) {
+            // Promedio ponderado por inversa de la varianza (w = 1 / acc^2)
+            let wSum = 0, latSum = 0, lonSum = 0, accSum = 0;
+            for (const s of goodSamples) {
+              const effAcc = Math.max(s.acc, 1.0);
+              const w = 1 / (effAcc * effAcc);
+              wSum += w;
+              latSum += s.lat * w;
+              lonSum += s.lon * w;
+              accSum += s.acc * w;
+            }
+            const avgLat = latSum / wSum;
+            const avgLon = lonSum / wSum;
+            const avgAcc = accSum / wSum;
+            setDraftLocation(avgLat, avgLon, `GPS (±${avgAcc.toFixed(1)} m)`);
+            showToast(`GPS promediado (${goodSamples.length} lect.) · ±${avgAcc.toFixed(1)} m`, "success");
+          } else {
+            // Fallback inteligente: mejor lectura disponible con aviso para ajustar pin
+            allSamples.sort((a, b) => a.acc - b.acc);
+            const best = allSamples[0];
+            setDraftLocation(best.lat, best.lon, `GPS baja prec. (±${best.acc.toFixed(1)} m)`);
+            showToast(`Precisión baja (±${best.acc.toFixed(1)} m): arrastrá el pin al cordón`, "warn");
+          }
+        }, GPS_DURATION_MS);
+      });
+
+      // =========================================================================
+      // MODO 2: MARCACIÓN MANUAL EN MAPA (TOQUE + MIRA CENTRAL)
+      // =========================================================================
+      function setManualMode(enabled) {
+        manualMode = enabled;
+        el.btnToggleManualMode.classList.toggle("active", enabled);
+        el.manualModeLabel.textContent = enabled ? "Salir manual" : "Clavar en mapa";
+        el.crosshairOverlay.classList.toggle("visible", enabled);
+        el.crosshairBar.classList.toggle("visible", enabled);
+        if (enabled) {
+          collapseSheet();
+          showToast("Tocá el cordón en el mapa o usá 'Clavar aquí'");
+        }
+      }
+
+      el.btnToggleManualMode.addEventListener("click", () => {
+        setManualMode(!manualMode);
+      });
+
+      map.on("click", (ev) => {
+        if (!manualMode) return;
+        setDraftLocation(ev.latlng.lat, ev.latlng.lng, "Manual en mapa", false);
+        setManualMode(false);
+        showToast("Punto marcado sobre mapa satelital", "success");
+      });
+
+      el.btnDropAtCrosshair.addEventListener("click", () => {
+        // La mira está desplazada -40px en Y para compensar el dock inferior
+        const pt = map.latLngToContainerPoint(map.getCenter());
+        const target = map.containerPointToLatLng([pt.x, pt.y - 40]);
+        setDraftLocation(target.lat, target.lng, "Manual en mapa", false);
+        setManualMode(false);
+        showToast("Punto clavado en la mira", "success");
+      });
+
+      // =========================================================================
+      // DISTANCIÓMETRO EN VIVO AL CAMINAR (GPS PASIVO)
+      // =========================================================================
+      function updateLiveRangefinder() {
+        liveGpsLayerGroup.clearLayers();
+        if (!lastLivePos) {
+          el.rangefinderPill.style.display = "none";
+          return;
+        }
+        const { lat, lon, acc } = lastLivePos;
+
+        L.circle([lat, lon], {
+          radius: Math.min(acc, 60),
+          color: "#38BDF8",
+          fillColor: "#38BDF8",
+          fillOpacity: 0.14,
+          weight: 1.5,
+          interactive: false,
+        }).addTo(liveGpsLayerGroup);
+
+        L.circleMarker([lat, lon], {
+          radius: 7,
+          color: "#FFFFFF",
+          fillColor: "#0EA5E9",
+          fillOpacity: 1,
+          weight: 2.5,
+          interactive: false,
+        }).addTo(liveGpsLayerGroup);
+
+        el.rangefinderPill.style.display = "inline-flex";
+        el.rangefinderAcc.textContent = `±${acc.toFixed(1)} m`;
+
+        if (state.poles.length > 0) {
+          const last = state.poles[state.poles.length - 1];
+          const d = geodesicDistanceM(last.Latitud, last.Longitud, lat, lon);
+          const maxSpan = Number(state.maxSpanM) || 35;
+          el.rangefinderPill.classList.toggle("warn", d > maxSpan);
+          el.rangefinderText.textContent = `📏 Desde ${last.ID_Poste}: ${d.toFixed(1)} m / ${maxSpan} m`;
+        } else {
+          el.rangefinderPill.classList.remove("warn");
+          el.rangefinderText.textContent = "📡 GPS en vivo activo";
+        }
+      }
+
+      el.btnLocateLive.addEventListener("click", () => {
+        if (!("geolocation" in navigator)) {
+          showToast("GPS no disponible en este dispositivo", "warn");
+          return;
+        }
+        if (liveWatchId !== null) {
+          navigator.geolocation.clearWatch(liveWatchId);
+          liveWatchId = null;
+          lastLivePos = null;
+          el.btnLocateLive.classList.remove("active");
+          updateLiveRangefinder();
+          showToast("Seguimiento GPS en vivo detenido");
+          return;
+        }
+
+        let centeredOnce = false;
+        el.btnLocateLive.classList.add("active");
+        showToast("Distanciómetro GPS activado");
+
+        liveWatchId = navigator.geolocation.watchPosition(
+          (pos) => {
+            lastLivePos = {
+              lat: pos.coords.latitude,
+              lon: pos.coords.longitude,
+              acc: pos.coords.accuracy || 15,
+            };
+            updateLiveRangefinder();
+            if (!centeredOnce) {
+              map.setView([lastLivePos.lat, lastLivePos.lon], 19);
+              centeredOnce = true;
+            }
+          },
+          () => {
+            showToast("Sin permiso o señal GPS para seguimiento en vivo", "warn");
+            el.btnLocateLive.classList.remove("active");
+            liveWatchId = null;
+          },
+          { enableHighAccuracy: true, maximumAge: 1000, timeout: 10000 }
+        );
+      });
+
+      // =========================================================================
+      // CONTROLES DE CAPAS Y ENCUADRE
+      // =========================================================================
+      function setBaseLayer(mode) {
+        activeLayerMode = mode;
+        el.btnLayerSat.classList.toggle("active", mode === "sat");
+        el.btnLayerOsm.classList.toggle("active", mode === "osm");
+        if (mode === "sat") {
+          if (map.hasLayer(osmLayer)) map.removeLayer(osmLayer);
+          if (!map.hasLayer(esriSat)) esriSat.addTo(map);
+          if (streetLabelsVisible && !map.hasLayer(esriLabels)) esriLabels.addTo(map);
+        } else {
+          if (map.hasLayer(esriSat)) map.removeLayer(esriSat);
+          if (map.hasLayer(esriLabels)) map.removeLayer(esriLabels);
+          if (!map.hasLayer(osmLayer)) osmLayer.addTo(map);
+        }
+      }
+
+      el.btnLayerSat.addEventListener("click", () => setBaseLayer("sat"));
+      el.btnLayerOsm.addEventListener("click", () => setBaseLayer("osm"));
+
+      el.btnStreetLabels.addEventListener("click", () => {
+        streetLabelsVisible = !streetLabelsVisible;
+        el.btnStreetLabels.classList.toggle("active", streetLabelsVisible);
+        if (activeLayerMode === "sat") {
+          if (streetLabelsVisible) esriLabels.addTo(map);
+          else if (map.hasLayer(esriLabels)) map.removeLayer(esriLabels);
+        }
+      });
+
+      el.btnFitTrace.addEventListener("click", () => {
+        if (state.poles.length >= 2) {
+          const bounds = L.latLngBounds(state.poles.map((p) => [p.Latitud, p.Longitud]));
+          map.fitBounds(bounds, { padding: [45, 45], maxZoom: 19 });
+        } else if (state.poles.length === 1) {
+          map.setView([state.poles[0].Latitud, state.poles[0].Longitud], 19);
+        } else if (lastLivePos) {
+          map.setView([lastLivePos.lat, lastLivePos.lon], 19);
+        } else {
+          map.setView(DEFAULT_CENTER, 16);
+        }
+      });
+
+      // =========================================================================
+      // DATOS DE OBRA, NUEVA OBRA E IMPORTACIÓN KML EN MÓVIL
+      // =========================================================================
+      el.inputObraName.value = state.obra;
+      el.inputOperador.value = state.operador;
+      el.inputMaxSpan.value = state.maxSpanM;
+
+      el.inputObraName.addEventListener("input", () => {
+        state.obra = el.inputObraName.value;
+        saveState();
+        el.hudProjectName.textContent = `${state.obra || "Obra"} · ${state.poles.length} postes`;
+      });
+
+      el.inputOperador.addEventListener("input", () => {
+        state.operador = el.inputOperador.value;
+        saveState();
+      });
+
+      el.inputMaxSpan.addEventListener("change", () => {
+        state.maxSpanM = Math.max(10, Number(el.inputMaxSpan.value) || 35);
+        saveState();
+        updateFormSpanMeter();
+        renderAll();
+      });
+
+      el.btnNewProject.addEventListener("click", () => {
+        if (!confirm("¿Seguro que querés iniciar una Nueva Obra? Se borrarán los postes actuales guardados en este celular.")) {
+          return;
+        }
+        state = defaultState();
+        el.inputObraName.value = state.obra;
+        el.inputOperador.value = state.operador;
+        el.inputMaxSpan.value = state.maxSpanM;
+        saveState();
+        resetFormForNew();
+        showToast("Nueva obra iniciada", "success");
+      });
+
+      // Importar KML existente en el celular para continuar un relevamiento
+      el.btnImportKml.addEventListener("click", () => el.hiddenKmlInput.click());
+      el.hiddenKmlInput.addEventListener("change", async (ev) => {
+        const file = ev.target.files && ev.target.files[0];
+        if (!file) return;
+        try {
+          const text = await file.text();
+          const imported = parseKmlText(text);
+          if (imported.poles.length === 0) {
+            showToast("El archivo KML no contiene postes válidos", "warn");
+            return;
+          }
+          state.poles = imported.poles;
+          if (imported.obra) {
+            state.obra = imported.obra;
+            el.inputObraName.value = state.obra;
+          }
+          if (imported.operador) {
+            state.operador = imported.operador;
+            el.inputOperador.value = state.operador;
+          }
+          normalizeOrder();
+          saveState();
+          resetFormForNew();
+          el.btnFitTrace.click();
+          showToast(`Importados ${state.poles.length} postes desde KML`, "success");
+        } catch (err) {
+          showToast("No se pudo leer el archivo KML", "warn");
+        } finally {
+          el.hiddenKmlInput.value = "";
+        }
+      });
+
+      function parseKmlText(xmlText) {
+        const doc = new DOMParser().parseFromString(xmlText, "application/xml");
+        const poles = [];
+        let obra = "";
+        let operador = "";
+
+        const docNode = doc.getElementsByTagName("Document")[0];
+        if (docNode) {
+          for (const child of docNode.children) {
+            if (child.localName === "ExtendedData") {
+              for (const d of child.getElementsByTagName("*")) {
+                if (d.localName === "Data") {
+                  const key = d.getAttribute("name");
+                  const valNode = d.getElementsByTagName("value")[0];
+                  const val = valNode ? valNode.textContent.trim() : "";
+                  if (key === "Nombre_Obra" && val) obra = val;
+                  if (key === "Operador" && val) operador = val;
+                }
+              }
+            }
+          }
+        }
+
+        const placemarks = doc.getElementsByTagName("Placemark");
+        for (const pm of placemarks) {
+          const point = pm.getElementsByTagName("Point")[0];
+          if (!point) continue;
+          const coordNode = point.getElementsByTagName("coordinates")[0];
+          if (!coordNode || !coordNode.textContent) continue;
+          const parts = coordNode.textContent.trim().split(/\s+/)[0].split(",");
+          const lon = parseFloat(parts[0]);
+          const lat = parseFloat(parts[1]);
+          if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+
+          const nameNode = pm.getElementsByTagName("name")[0];
+          const rawName = nameNode ? nameNode.textContent.trim() : "";
+          // Ignorar etiquetas de cotas ("31.4 m")
+          if (/^(?:[⚠!]\s*)?\d+(?:[.,]\d+)?\s*m$/i.test(rawName)) continue;
+
+          const ext = {};
+          for (const d of pm.getElementsByTagName("Data")) {
+            const k = d.getAttribute("name");
+            const v = d.getElementsByTagName("value")[0];
+            if (k && v) ext[k] = v.textContent.trim();
+          }
+
+          poles.push({
+            Orden: Number(ext.Orden) || poles.length + 1,
+            ID_Poste: ext.ID_Poste || rawName || `P${poles.length + 1}`,
+            Latitud: Number(lat.toFixed(6)),
+            Longitud: Number(lon.toFixed(6)),
+            Tipo_Estructura: STRUCTURE_TYPES.includes(ext.Tipo_Estructura) ? ext.Tipo_Estructura : STRUCTURE_TYPES[0],
+            Luminaria: LUMINAIRE_TYPES.includes(ext.Luminaria) ? ext.Luminaria : LUMINAIRE_TYPES[0],
+            Referencia_Esquina: ext.Referencia_Esquina || "",
+            Observaciones: ext.Observaciones || "",
+            Metodo_Captura: ext.Metodo_Captura || "Importado KML",
+          });
+        }
+        poles.sort((a, b) => a.Orden - b.Orden);
+        return { poles, obra, operador };
+      }
+
+      // =========================================================================
+      // EXPORTACIÓN KML COMPATIBLE 100% CON GEOPOSTE PRO + WEB SHARE (WHATSAPP)
+      // =========================================================================
+      function buildKmlString() {
+        normalizeOrder();
+        const today = new Date().toISOString().slice(0, 10);
+        const obraTitle = state.obra.trim() || "Obra_GeoPoste";
+        const operador = state.operador.trim();
+
+        const placemarksXml = state.poles
+          .map((p) => {
+            const desc =
+              `Orden: ${p.Orden} | Estructura: ${p.Tipo_Estructura} | Luminaria: ${p.Luminaria}` +
+              (p.Referencia_Esquina ? ` | Ref: ${p.Referencia_Esquina}` : "") +
+              (p.Observaciones ? ` | Obs: ${p.Observaciones}` : "") +
+              ` | Captura: ${p.Metodo_Captura || "Campo"}`;
+            return `      <Placemark>
+        <name>${escapeXml(p.ID_Poste)}</name>
+        <description>${escapeXml(desc)}</description>
+        <styleUrl>#poleStyle</styleUrl>
+        <ExtendedData>
+          <Data name="Orden"><value>${escapeXml(p.Orden)}</value></Data>
+          <Data name="ID_Poste"><value>${escapeXml(p.ID_Poste)}</value></Data>
+          <Data name="Tipo_Estructura"><value>${escapeXml(p.Tipo_Estructura)}</value></Data>
+          <Data name="Luminaria"><value>${escapeXml(p.Luminaria)}</value></Data>
+          <Data name="Referencia_Esquina"><value>${escapeXml(p.Referencia_Esquina || "")}</value></Data>
+          <Data name="Observaciones"><value>${escapeXml(p.Observaciones || "")}</value></Data>
+          <Data name="Metodo_Captura"><value>${escapeXml(p.Metodo_Captura || "Campo")}</value></Data>
+        </ExtendedData>
+        <Point>
+          <coordinates>${p.Longitud.toFixed(6)},${p.Latitud.toFixed(6)},0</coordinates>
+        </Point>
+      </Placemark>`;
+          })
+          .join("\n");
+
+        const lineCoords = state.poles
+          .map((p) => `${p.Longitud.toFixed(6)},${p.Latitud.toFixed(6)},0`)
+          .join(" ");
+
+        const lineSection =
+          state.poles.length >= 2
+            ? `    <Folder>
+      <name>Tendido</name>
+      <Placemark>
+        <name>Traza ${escapeXml(obraTitle)}</name>
+        <styleUrl>#lineStyle</styleUrl>
+        <LineString>
+          <tessellate>1</tessellate>
+          <coordinates>${lineCoords}</coordinates>
+        </LineString>
+      </Placemark>
+    </Folder>`
+            : "";
+
+        return `<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2">
+  <Document>
+    <name>${escapeXml(obraTitle)}</name>
+    <description>${escapeXml(`Relevamiento generado con GeoPoste Campo | Operador: ${operador || "-"} | Fecha: ${today}`)}</description>
+    <ExtendedData>
+      <Data name="Nombre_Obra"><value>${escapeXml(obraTitle)}</value></Data>
+      <Data name="Operador"><value>${escapeXml(operador)}</value></Data>
+      <Data name="Fecha"><value>${escapeXml(today)}</value></Data>
+      <Data name="App_Origen"><value>GeoPoste Campo</value></Data>
+    </ExtendedData>
+    <Style id="poleStyle">
+      <IconStyle>
+        <scale>1.0</scale>
+        <Icon><href>http://maps.google.com/mapfiles/kml/paddle/blu-circle.png</href></Icon>
+      </IconStyle>
+    </Style>
+    <Style id="lineStyle">
+      <LineStyle>
+        <color>ff5ec522</color>
+        <width>4</width>
+      </LineStyle>
+    </Style>
+    <Folder>
+      <name>Postes</name>
+${placemarksXml}
+    </Folder>
+${lineSection}
+  </Document>
+</kml>`;
+      }
+
+      function buildKmlFilename() {
+        const cleanName = (state.obra || "Obra")
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .replace(/[^a-zA-Z0-9]+/g, "_")
+          .replace(/^_|_$/g, "")
+          .slice(0, 36) || "Obra";
+        const d = new Date();
+        const ymd =
+          d.getFullYear().toString() +
+          String(d.getMonth() + 1).padStart(2, "0") +
+          String(d.getDate()).padStart(2, "0");
+        return `Obra_${cleanName}_${ymd}.kml`;
+      }
+
+      function triggerDirectDownload(kmlStr, filename) {
+        const blob = new Blob([kmlStr], { type: "application/vnd.google-earth.kml+xml;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+      }
+
+      el.btnExportShareKml.addEventListener("click", async () => {
+        if (state.poles.length === 0) {
+          showToast("Cargá al menos 1 poste antes de exportar", "warn");
+          return;
+        }
+        const kmlStr = buildKmlString();
+        const filename = buildKmlFilename();
+
+        // Intentar Web Share API (WhatsApp / Telegram / Mail) con fallback seguro de MIME
+        if (navigator.share) {
+          const mimeCandidates = [
+            "application/vnd.google-earth.kml+xml",
+            "text/xml",
+            "application/octet-stream",
+          ];
+          for (const mime of mimeCandidates) {
+            try {
+              const file = new File([kmlStr], filename, { type: mime });
+              if (!navigator.canShare || navigator.canShare({ files: [file] })) {
+                await navigator.share({
+                  title: `Relevamiento ${state.obra || "GeoPoste Campo"}`,
+                  text: `Relevamiento de ${state.poles.length} postes generado con GeoPoste Campo. Abrir en GeoPoste Pro.`,
+                  files: [file],
+                });
+                showToast("Archivo KML compartido correctamente", "success");
+                return;
+              }
+            } catch (err) {
+              if (err && err.name === "AbortError") {
+                showToast("Envío cancelado");
+                return;
+              }
+            }
+          }
+        }
+
+        // Respaldo automático: descarga directa del .kml
+        triggerDirectDownload(kmlStr, filename);
+        showToast(`Descargado ${filename} (listo para enviar por WhatsApp)`, "success");
+      });
+
+      el.btnDownloadKmlDirect.addEventListener("click", () => {
+        if (state.poles.length === 0) {
+          showToast("Cargá al menos 1 poste antes de descargar", "warn");
+          return;
+        }
+        const kmlStr = buildKmlString();
+        const filename = buildKmlFilename();
+        triggerDirectDownload(kmlStr, filename);
+        showToast(`Archivo ${filename} descargado`, "success");
+      });
+
+      // =========================================================================
+      // ARRANQUE INICIAL
+      // =========================================================================
+      refreshFormChips();
+      el.inputPoleId.value = nextPoleId();
+      updateFormSpanMeter();
+      renderAll();
+
+      if (state.poles.length >= 2) {
+        const bounds = L.latLngBounds(state.poles.map((p) => [p.Latitud, p.Longitud]));
+        map.fitBounds(bounds, { padding: [45, 45], maxZoom: 19 });
+      } else if (state.poles.length === 1) {
+        map.setView([state.poles[0].Latitud, state.poles[0].Longitud], 19);
+      }
+    })();
+  </script>
+</body>
+</html>
