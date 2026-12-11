@@ -11,6 +11,10 @@
   <meta name="referrer" content="strict-origin-when-cross-origin" />
   <title>GeoPoste Campo — Relevamiento Móvil de Postes</title>
 
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="./icon.svg" />
+
   <!-- Leaflet 1.9.4 CSS vía CDN -->
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
 
@@ -893,17 +897,36 @@
           </div>
         </div>
 
+        <label class="field-label" for="inputRamal">Ramal / Circuito</label>
+        <input type="text" id="inputRamal" value="Principal" list="ramalOptions" placeholder="Ej.: Principal, Calle Norte..." autocomplete="off" />
+        <datalist id="ramalOptions"></datalist>
+
         <label class="field-label">Tipo de estructura</label>
         <div class="chip-grid" id="chipsEstructura"></div>
 
-        <label class="field-label">Luminaria</label>
+        <label class="field-label">Función del apoyo</label>
+        <div class="chip-grid" id="chipsFuncion"></div>
+
+        <label class="field-label">Luminaria / Equipo</label>
         <div class="chip-grid" id="chipsLuminaria"></div>
+
+        <div style="display:grid; grid-template-columns: 1fr auto; gap:8px; align-items:end; margin-top:4px;">
+          <div>
+            <label class="field-label" for="inputCodigoEdet">Chapa / Cód. EDET (opc.)</label>
+            <input type="text" id="inputCodigoEdet" placeholder="Ej.: EDET-1401" autocomplete="off" />
+          </div>
+          <div>
+            <label class="field-label">Puesta a Tierra</label>
+            <button type="button" class="chip" id="btnTogglePat" style="min-height:42px; white-space:nowrap;">⚡ PAT: No</button>
+          </div>
+        </div>
 
         <label class="field-label">Referencia rápida (un toque)</label>
         <div class="chip-grid" id="chipsQuickRef">
           <button type="button" class="chip quick-ref" data-ref="A 4.5m de línea municipal / Esquina">+ Esquina / L.M.</button>
           <button type="button" class="chip quick-ref" data-ref="Frente a garaje / entrada vehicular">+ Frente Garaje</button>
           <button type="button" class="chip quick-ref" data-ref="Cruce de calle">+ Cruce de Calle</button>
+          <button type="button" class="chip quick-ref" data-ref="Vereda opuesta">+ Vereda Opuesta</button>
           <button type="button" class="chip quick-ref" data-obs="Verificar poda de arbolado">+ Poda / Árbol</button>
         </div>
 
@@ -944,7 +967,10 @@
 
       <!-- TAB 3: Configuración de obra y exportación KML -->
       <div class="tab-panel" id="panelExport" style="margin-top:10px;">
-        <label class="field-label" for="inputObraName" style="margin-top:0;">Nombre de la obra</label>
+        <label class="field-label" style="margin-top:0;">Tipo de obra (define reglas y exportación)</label>
+        <div class="chip-grid" id="chipsWorkType"></div>
+
+        <label class="field-label" for="inputObraName">Nombre de la obra</label>
         <input type="text" id="inputObraName" placeholder="Ej.: Alumbrado LED - Av. Sarmiento" />
 
         <div style="display:grid; grid-template-columns: 1.3fr 0.7fr; gap:8px;">
@@ -952,7 +978,7 @@
             <label class="field-label" for="inputOperador">Técnico / Operador</label>
             <input type="text" id="inputOperador" placeholder="Nombre del relevador" />
           </div>
-          <div>
+          <div id="maxSpanFieldWrap">
             <label class="field-label" for="inputMaxSpan">Vano máx. (m)</label>
             <input type="number" id="inputMaxSpan" value="35" min="10" max="150" step="1" />
           </div>
@@ -983,6 +1009,17 @@
       </div>
     </div>
   </section>
+
+  <!-- Modal inicial para elegir Tipo de Obra al comenzar -->
+  <div class="gps-modal" id="workTypeModal">
+    <div class="gps-card" style="text-align:left; max-width:360px;">
+      <div style="font-size:16px; font-weight:800; color:#0F172A; margin-bottom:4px;">⚡ GeoPoste Campo</div>
+      <div style="font-size:12.5px; color:#475569; margin-bottom:12px;">
+        Elegí el <strong>Tipo de Obra</strong> para configurar alertas de vano y líneas de traza:
+      </div>
+      <div style="display:flex; flex-direction:column; gap:8px;" id="modalWorkTypeButtons"></div>
+    </div>
+  </div>
 
   <!-- Modal de promediado GPS de 4 segundos -->
   <div class="gps-modal" id="gpsModal">
@@ -1018,19 +1055,67 @@
       // CONSTANTES EXACTAS SINCRONIZADAS CON GEOPOSTE PRO (STREAMLIT)
       // =========================================================================
       const STORAGE_KEY = "geoposte_campo_state_v1";
+      const WORK_TYPE_LIGHTING = "Alumbrado Público / Baja Tensión";
+      const WORK_TYPE_MT = "Media Tensión (13,2 / 33 kV)";
+      const WORK_TYPE_FIBER = "Fibra Óptica / Telecomunicaciones";
+      const WORK_TYPE_INDEPENDENT = "Puntos Independientes (Cámaras / Cartelería / Semáforos)";
+      const WORK_TYPE_DEFS = [
+        {
+          id: WORK_TYPE_LIGHTING,
+          short: "Alumbrado / BT (35 m)",
+          desc: "Traza continua · Alerta > 35 m",
+          defaultSpan: 35,
+        },
+        {
+          id: WORK_TYPE_MT,
+          short: "Media Tensión (60 m)",
+          desc: "13,2 / 33 kV · Alerta > 60 m",
+          defaultSpan: 60,
+        },
+        {
+          id: WORK_TYPE_FIBER,
+          short: "Fibra Óptica (50 m)",
+          desc: "Traza continua · Alerta > 50 m",
+          defaultSpan: 50,
+        },
+        {
+          id: WORK_TYPE_INDEPENDENT,
+          short: "Puntos Independientes",
+          desc: "Cámaras / Cartelería · Sin líneas ni límite de vano",
+          defaultSpan: 0,
+        },
+      ];
       const STRUCTURE_TYPES = [
         "Hormigón 9m",
         "Hormigón 7.5m",
+        "Hormigón 10.5m",
+        "Hormigón 12m",
         "Columna Metálica",
         "Poste Madera",
         "Existente/Retención",
+        "Columna Cámara/Especial",
       ];
+      const POLE_FUNCTIONS = [
+        "Suspensión",
+        "Retención doble",
+        "Terminal",
+        "Desvío / Ángulo",
+        "Derivación (T)",
+        "SETA / Tablero AP",
+      ];
+      const DEFAULT_FUNCTION = "Suspensión";
+      const DEFAULT_RAMAL = "Principal";
       const LUMINAIRE_TYPES = [
         "LED 150W",
         "LED 100W",
-        "Sin luminaria",
+        "LED 200W",
         "Doble brazo",
+        "Sin luminaria",
+        "Tablero AP / Fotocontrol",
+        "Cámara / Domo",
+        "Caja Empalme FO",
       ];
+      const ACCESSORY_ITEMS = new Set(["Cámara / Domo", "Caja Empalme FO", "Tablero AP / Fotocontrol"]);
       const DEFAULT_CENTER = [-26.8205, -65.2034]; // San Miguel de Tucumán
       const GPS_DURATION_MS = 4000;
       const GPS_MAX_ACCURACY_M = 15.0;
@@ -1052,11 +1137,41 @@
 
       function defaultState() {
         return {
-          obra: "Relevamiento Alumbrado Público",
+          obra: "Relevamiento en Campo",
           operador: "",
+          tipoObra: WORK_TYPE_LIGHTING,
+          tipoObraElegido: false,
           maxSpanM: 35,
+          activeRamal: DEFAULT_RAMAL,
           poles: [],
         };
+      }
+
+      function normalizeWorkType(raw) {
+        const s = String(raw || "").toLowerCase();
+        if (s.includes("media tens") || s.includes("13,2") || s.includes("13.2") || s.includes("33 kv") || s.includes("33kv")) {
+          return WORK_TYPE_MT;
+        }
+        if (s.includes("fibra") || s.includes("telecom") || s.includes("fo")) return WORK_TYPE_FIBER;
+        if (s.includes("indep") || s.includes("camar") || s.includes("cámar") || s.includes("cartel") || s.includes("sem")) {
+          return WORK_TYPE_INDEPENDENT;
+        }
+        return WORK_TYPE_LIGHTING;
+      }
+
+      function normalizeFunction(raw) {
+        const s = String(raw || "").trim();
+        return POLE_FUNCTIONS.includes(s) ? s : DEFAULT_FUNCTION;
+      }
+
+      function normalizeLuminaire(raw) {
+        const s = String(raw || "").trim();
+        if (s === "Caja Emplame FO") return "Caja Empalme FO";
+        return LUMINAIRE_TYPES.includes(s) ? s : LUMINAIRE_TYPES[0];
+      }
+
+      function isIndependentMode() {
+        return state.tipoObra === WORK_TYPE_INDEPENDENT;
       }
 
       function loadState() {
@@ -1064,11 +1179,27 @@
           const raw = localStorage.getItem(STORAGE_KEY);
           if (!raw) return defaultState();
           const parsed = JSON.parse(raw);
+          const tipo = normalizeWorkType(parsed.tipoObra);
+          const defSpan = tipo === WORK_TYPE_MT ? 60 : tipo === WORK_TYPE_FIBER ? 50 : 35;
+          const rawPoles = Array.isArray(parsed.poles) ? parsed.poles : [];
+          const poles = rawPoles.map((p, idx) => ({
+            ...p,
+            Orden: Number(p.Orden) || idx + 1,
+            ID_Poste: String(p.ID_Poste || `P${idx + 1}`).trim(),
+            Ramal: String(p.Ramal || DEFAULT_RAMAL).trim() || DEFAULT_RAMAL,
+            Funcion_Apoyo: normalizeFunction(p.Funcion_Apoyo),
+            Codigo_EDET: String(p.Codigo_EDET || "").trim(),
+            Puesta_Tierra: Boolean(p.Puesta_Tierra),
+            Luminaria: normalizeLuminaire(p.Luminaria),
+          }));
           return {
-            obra: typeof parsed.obra === "string" ? parsed.obra : "Relevamiento Alumbrado Público",
+            obra: typeof parsed.obra === "string" ? parsed.obra : "Relevamiento en Campo",
             operador: typeof parsed.operador === "string" ? parsed.operador : "",
-            maxSpanM: Number(parsed.maxSpanM) > 0 ? Number(parsed.maxSpanM) : 35,
-            poles: Array.isArray(parsed.poles) ? parsed.poles : [],
+            tipoObra: tipo,
+            tipoObraElegido: Boolean(parsed.tipoObraElegido || poles.length > 0),
+            maxSpanM: Number(parsed.maxSpanM) > 0 ? Number(parsed.maxSpanM) : defSpan,
+            activeRamal: typeof parsed.activeRamal === "string" && parsed.activeRamal.trim() ? parsed.activeRamal.trim() : DEFAULT_RAMAL,
+            poles,
           };
         } catch (err) {
           console.warn("Error leyendo localStorage:", err);
@@ -1254,10 +1385,15 @@
         spanMeterText: document.getElementById("spanMeterText"),
         spanMeterVal: document.getElementById("spanMeterVal"),
         inputPoleId: document.getElementById("inputPoleId"),
+        inputRamal: document.getElementById("inputRamal"),
+        ramalOptions: document.getElementById("ramalOptions"),
         formCoordsText: document.getElementById("formCoordsText"),
         formMethodBadge: document.getElementById("formMethodBadge"),
         chipsEstructura: document.getElementById("chipsEstructura"),
+        chipsFuncion: document.getElementById("chipsFuncion"),
         chipsLuminaria: document.getElementById("chipsLuminaria"),
+        inputCodigoEdet: document.getElementById("inputCodigoEdet"),
+        btnTogglePat: document.getElementById("btnTogglePat"),
         inputRefEsquina: document.getElementById("inputRefEsquina"),
         inputObs: document.getElementById("inputObs"),
         btnSavePole: document.getElementById("btnSavePole"),
@@ -1269,6 +1405,10 @@
         inputObraName: document.getElementById("inputObraName"),
         inputOperador: document.getElementById("inputOperador"),
         inputMaxSpan: document.getElementById("inputMaxSpan"),
+        maxSpanFieldWrap: document.getElementById("maxSpanFieldWrap"),
+        chipsWorkType: document.getElementById("chipsWorkType"),
+        workTypeModal: document.getElementById("workTypeModal"),
+        modalWorkTypeButtons: document.getElementById("modalWorkTypeButtons"),
         btnExportShareKml: document.getElementById("btnExportShareKml"),
         btnDownloadKmlDirect: document.getElementById("btnDownloadKmlDirect"),
         btnImportKml: document.getElementById("btnImportKml"),
@@ -1296,7 +1436,19 @@
       }
 
       let selectedEstructura = STRUCTURE_TYPES[0];
+      let selectedFuncion = DEFAULT_FUNCTION;
       let selectedLuminaria = LUMINAIRE_TYPES[0];
+      let selectedPat = false;
+
+      function refreshPatButton() {
+        el.btnTogglePat.classList.toggle("selected", selectedPat);
+        el.btnTogglePat.textContent = selectedPat ? "⚡ PAT: Sí" : "⚡ PAT: No";
+      }
+
+      el.btnTogglePat.addEventListener("click", () => {
+        selectedPat = !selectedPat;
+        refreshPatButton();
+      });
 
       function buildChips(container, items, getSelected, onSelect) {
         container.innerHTML = "";
@@ -1317,9 +1469,82 @@
         buildChips(el.chipsEstructura, STRUCTURE_TYPES, () => selectedEstructura, (v) => {
           selectedEstructura = v;
         });
+        buildChips(el.chipsFuncion, POLE_FUNCTIONS, () => selectedFuncion, (v) => {
+          selectedFuncion = v;
+        });
         buildChips(el.chipsLuminaria, LUMINAIRE_TYPES, () => selectedLuminaria, (v) => {
           selectedLuminaria = v;
         });
+        refreshPatButton();
+      }
+
+      function applyWorkType(newType, fromModal = false) {
+        state.tipoObra = normalizeWorkType(newType);
+        state.tipoObraElegido = true;
+        if (state.tipoObra === WORK_TYPE_MT) {
+          state.maxSpanM = 60;
+          if (state.poles.length === 0) {
+            selectedEstructura = "Hormigón 12m";
+            selectedLuminaria = "Sin luminaria";
+          }
+        } else if (state.tipoObra === WORK_TYPE_FIBER) {
+          state.maxSpanM = 50;
+          if (selectedLuminaria === "LED 150W" && state.poles.length === 0) selectedLuminaria = "Sin luminaria";
+        } else if (state.tipoObra === WORK_TYPE_LIGHTING) {
+          state.maxSpanM = 35;
+        } else {
+          if (state.poles.length === 0) {
+            selectedEstructura = "Columna Cámara/Especial";
+            selectedLuminaria = "Cámara / Domo";
+          }
+        }
+        el.inputMaxSpan.value = state.maxSpanM;
+        el.maxSpanFieldWrap.style.opacity = isIndependentMode() ? "0.4" : "1";
+        el.inputMaxSpan.disabled = isIndependentMode();
+        saveState();
+        refreshWorkTypeChips();
+        refreshFormChips();
+        updateFormSpanMeter();
+        renderAll();
+        if (fromModal) {
+          el.workTypeModal.classList.remove("visible");
+          showToast(`Modalidad activa: ${shortWorkTypeLabel(state.tipoObra)}`, "success");
+        }
+      }
+
+      function shortWorkTypeLabel(wt) {
+        const found = WORK_TYPE_DEFS.find((d) => d.id === wt);
+        return found ? found.short : "Alumbrado";
+      }
+
+      function refreshWorkTypeChips() {
+        el.chipsWorkType.innerHTML = "";
+        for (const def of WORK_TYPE_DEFS) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "chip" + (state.tipoObra === def.id ? " selected" : "");
+          btn.textContent = def.short;
+          btn.addEventListener("click", () => applyWorkType(def.id, false));
+          el.chipsWorkType.appendChild(btn);
+        }
+        el.maxSpanFieldWrap.style.opacity = isIndependentMode() ? "0.4" : "1";
+        el.inputMaxSpan.disabled = isIndependentMode();
+      }
+
+      function buildWorkTypeModal() {
+        el.modalWorkTypeButtons.innerHTML = "";
+        for (const def of WORK_TYPE_DEFS) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "btn-block " + (state.tipoObra === def.id ? "btn-save" : "btn-secondary");
+          btn.style.marginTop = "0";
+          btn.style.flexDirection = "column";
+          btn.style.alignItems = "flex-start";
+          btn.style.padding = "10px 14px";
+          btn.innerHTML = `<span style="font-size:13.5px;font-weight:800;">${escapeHtml(def.short)}</span><span style="font-size:11.5px;font-weight:500;opacity:0.88;">${escapeHtml(def.desc)}</span>`;
+          btn.addEventListener("click", () => applyWorkType(def.id, true));
+          el.modalWorkTypeButtons.appendChild(btn);
+        }
       }
 
       document.querySelectorAll("#chipsQuickRef .chip").forEach((btn) => {
@@ -1379,10 +1604,56 @@
       // =========================================================================
       function poleColor(pole, isEditing) {
         if (isEditing) return "#F59E0B";
+        if (pole.Funcion_Apoyo === "SETA / Tablero AP" || pole.Luminaria === "Tablero AP / Fotocontrol") return "#4F46E5";
+        if (pole.Luminaria === "Cámara / Domo" || pole.Tipo_Estructura === "Columna Cámara/Especial") return "#0891B2";
+        if (pole.Luminaria === "Caja Empalme FO") return "#D97706";
         if (pole.Tipo_Estructura === "Existente/Retención") return "#0F766E";
         if (pole.Luminaria === "Sin luminaria") return "#475569";
         if (pole.Luminaria === "Doble brazo") return "#7C3AED";
         return "#1D4ED8";
+      }
+
+      function getActiveRamal() {
+        const val = el.inputRamal ? el.inputRamal.value.trim() : "";
+        return val || state.activeRamal || DEFAULT_RAMAL;
+      }
+
+      function refreshRamalDatalist() {
+        const seen = new Set([DEFAULT_RAMAL]);
+        for (const p of state.poles) {
+          const r = String(p.Ramal || DEFAULT_RAMAL).trim();
+          if (r) seen.add(r);
+        }
+        el.ramalOptions.innerHTML = Array.from(seen)
+          .map((r) => `<option value="${escapeHtml(r)}"></option>`)
+          .join("");
+      }
+
+      function getPrevPoleForMeter(ramalName) {
+        const limit = editingIndex !== null ? editingIndex : state.poles.length;
+        for (let i = limit - 1; i >= 0; i--) {
+          if ((state.poles[i].Ramal || DEFAULT_RAMAL) === ramalName) {
+            return state.poles[i];
+          }
+        }
+        return null;
+      }
+
+      function ensureUniquePoleId(desiredId, ignoreIdx = null) {
+        const clean = String(desiredId || "").trim() || nextPoleId();
+        const taken = new Set(
+          state.poles
+            .filter((_, idx) => idx !== ignoreIdx)
+            .map((p) => String(p.ID_Poste || "").trim())
+        );
+        if (!taken.has(clean)) return { id: clean, renamed: false };
+        let suffix = 2;
+        let candidate = `${clean}_${suffix}`;
+        while (taken.has(candidate)) {
+          suffix += 1;
+          candidate = `${clean}_${suffix}`;
+        }
+        return { id: candidate, renamed: true };
       }
 
       function renderAll() {
@@ -1391,58 +1662,71 @@
         polesLayerGroup.clearLayers();
         draftLayerGroup.clearLayers();
 
+        const independent = isIndependentMode();
         const maxSpan = Number(state.maxSpanM) || 35;
         let totalDist = 0;
         let exceededCount = 0;
-        const segDistances = [0];
+        const segDistances = new Array(state.poles.length).fill(0);
+        const segPrevIds = new Array(state.poles.length).fill(null);
+        const branchLastIdx = new Map();
 
-        // 1. Polilíneas y cotas de distancia entre postes consecutivos
-        for (let i = 0; i < state.poles.length - 1; i++) {
-          const p1 = state.poles[i];
-          const p2 = state.poles[i + 1];
-          const d = geodesicDistanceM(p1.Latitud, p1.Longitud, p2.Latitud, p2.Longitud);
-          totalDist += d;
-          segDistances.push(d);
+        // 1. Polilíneas y cotas de distancia agrupadas por Ramal (sin unir ramales distintos)
+        for (let i = 0; i < state.poles.length; i++) {
+          const p2 = state.poles[i];
+          const ramal = String(p2.Ramal || DEFAULT_RAMAL).trim() || DEFAULT_RAMAL;
+          p2.Ramal = ramal;
 
-          const isExceeded = d > maxSpan;
-          const isDup = d < 2.0;
-          if (isExceeded) exceededCount++;
+          if (branchLastIdx.has(ramal)) {
+            const prevIdx = branchLastIdx.get(ramal);
+            const p1 = state.poles[prevIdx];
+            const d = geodesicDistanceM(p1.Latitud, p1.Longitud, p2.Latitud, p2.Longitud);
+            segDistances[i] = d;
+            segPrevIds[i] = p1.ID_Poste;
 
-          const lineColor = isExceeded ? "#EF4444" : isDup ? "#F97316" : "#22C55E";
-          const badgeBg = isExceeded ? "#DC2626" : isDup ? "#EA580C" : "#0F172A";
-          const badgeBorder = isExceeded ? "#FCA5A5" : isDup ? "#FDBA74" : "#22C55E";
-          const badgeTxt = (isExceeded || isDup ? "⚠ " : "") + d.toFixed(1) + " m";
+            if (!independent) {
+              totalDist += d;
+              const isExceeded = d > maxSpan;
+              const isDup = d < 2.0;
+              if (isExceeded) exceededCount++;
 
-          L.polyline(
-            [
-              [p1.Latitud, p1.Longitud],
-              [p2.Latitud, p2.Longitud],
-            ],
-            { color: "#0F172A", weight: 7, opacity: 0.6, interactive: false }
-          ).addTo(spansLayerGroup);
+              const lineColor = isExceeded ? "#EF4444" : isDup ? "#F97316" : "#22C55E";
+              const badgeBg = isExceeded ? "#DC2626" : isDup ? "#EA580C" : "#0F172A";
+              const badgeBorder = isExceeded ? "#FCA5A5" : isDup ? "#FDBA74" : "#22C55E";
+              const badgeTxt = (isExceeded || isDup ? "⚠ " : "") + d.toFixed(1) + " m";
 
-          L.polyline(
-            [
-              [p1.Latitud, p1.Longitud],
-              [p2.Latitud, p2.Longitud],
-            ],
-            {
-              color: lineColor,
-              weight: 4.5,
-              opacity: 0.95,
-              dashArray: isDup ? "6 6" : null,
-              interactive: false,
+              L.polyline(
+                [
+                  [p1.Latitud, p1.Longitud],
+                  [p2.Latitud, p2.Longitud],
+                ],
+                { color: "#0F172A", weight: 7, opacity: 0.6, interactive: false }
+              ).addTo(spansLayerGroup);
+
+              L.polyline(
+                [
+                  [p1.Latitud, p1.Longitud],
+                  [p2.Latitud, p2.Longitud],
+                ],
+                {
+                  color: lineColor,
+                  weight: 4.5,
+                  opacity: 0.95,
+                  dashArray: isDup ? "6 6" : null,
+                  interactive: false,
+                }
+              ).addTo(spansLayerGroup);
+
+              const midLat = (p1.Latitud + p2.Latitud) / 2;
+              const midLon = (p1.Longitud + p2.Longitud) / 2;
+              const labelIcon = L.divIcon({
+                className: "",
+                iconSize: [0, 0],
+                html: `<div style="pointer-events:none;transform:translate(-50%,-50%);display:inline-block;background:${badgeBg};color:#fff;font-size:11px;font-weight:800;padding:2px 6px;border-radius:999px;border:1.5px solid ${badgeBorder};white-space:nowrap;box-shadow:0 2px 5px rgba(0,0,0,0.5);">${badgeTxt}</div>`,
+              });
+              L.marker([midLat, midLon], { icon: labelIcon, interactive: false }).addTo(labelsLayerGroup);
             }
-          ).addTo(spansLayerGroup);
-
-          const midLat = (p1.Latitud + p2.Latitud) / 2;
-          const midLon = (p1.Longitud + p2.Longitud) / 2;
-          const labelIcon = L.divIcon({
-            className: "",
-            iconSize: [0, 0],
-            html: `<div style="pointer-events:none;transform:translate(-50%,-50%);display:inline-block;background:${badgeBg};color:#fff;font-size:11px;font-weight:800;padding:2px 6px;border-radius:999px;border:1.5px solid ${badgeBorder};white-space:nowrap;box-shadow:0 2px 5px rgba(0,0,0,0.5);">${badgeTxt}</div>`,
-          });
-          L.marker([midLat, midLon], { icon: labelIcon, interactive: false }).addTo(labelsLayerGroup);
+          }
+          branchLastIdx.set(ramal, i);
         }
 
         // 2. Marcadores arrastrables de postes
@@ -1450,7 +1734,7 @@
           const isEditing = editingIndex === idx;
           const bg = poleColor(pole, isEditing);
           const sz = isEditing ? 32 : 26;
-          const hasLum = pole.Luminaria !== "Sin luminaria";
+          const hasLum = pole.Luminaria !== "Sin luminaria" && !ACCESSORY_ITEMS.has(pole.Luminaria);
           const lumDot = hasLum
             ? `<span style="position:absolute;top:-3px;right:-3px;width:9px;height:9px;border-radius:50%;background:#FACC15;border:1.2px solid #0F172A;"></span>`
             : "";
@@ -1521,21 +1805,26 @@
         }
 
         // 4. Actualizar HUD, resumen y lista
-        el.hudProjectName.textContent = `${state.obra || "Obra"} · ${state.poles.length} postes`;
-        el.sheetSummaryText.textContent = `${state.poles.length} postes · ${totalDist.toFixed(1)} m`;
+        const obraLabel = (state.obra || "").trim() || shortWorkTypeLabel(state.tipoObra);
+        el.hudProjectName.textContent = `${obraLabel} · ${state.poles.length} pts`;
+        el.sheetSummaryText.textContent = independent
+          ? `${state.poles.length} puntos independientes`
+          : `${state.poles.length} postes · ${totalDist.toFixed(1)} m`;
         el.tabBtnList.textContent = `Lista (${state.poles.length})`;
         el.statCount.textContent = String(state.poles.length);
-        el.statDist.textContent = `${totalDist.toFixed(1)} m`;
-        el.statAlerts.textContent = String(exceededCount);
-        el.statAlerts.style.color = exceededCount > 0 ? "#DC2626" : "#16A34A";
+        el.statDist.textContent = independent ? "N/A" : `${totalDist.toFixed(1)} m`;
+        el.statAlerts.textContent = independent ? "—" : String(exceededCount);
+        el.statAlerts.style.color = !independent && exceededCount > 0 ? "#DC2626" : "#16A34A";
 
-        renderPolesList(segDistances, maxSpan);
+        refreshRamalDatalist();
+        renderPolesList(segDistances, segPrevIds, maxSpan);
         updateLiveRangefinder();
       }
 
       function renderDraftLink() {
-        if (!draftPoint || editingIndex !== null || state.poles.length === 0) return;
-        const prev = state.poles[state.poles.length - 1];
+        if (isIndependentMode() || !draftPoint || editingIndex !== null || state.poles.length === 0) return;
+        const prev = getPrevPoleForMeter(getActiveRamal());
+        if (!prev) return;
         const d = geodesicDistanceM(prev.Latitud, prev.Longitud, draftPoint.lat, draftPoint.lon);
         const isWarn = d > (Number(state.maxSpanM) || 35);
         L.polyline(
@@ -1552,7 +1841,7 @@
         ).addTo(draftLayerGroup);
       }
 
-      function renderPolesList(segDistances, maxSpan) {
+      function renderPolesList(segDistances, segPrevIds, maxSpan) {
         if (state.poles.length === 0) {
           el.polesListContainer.innerHTML =
             `<div style="text-align:center;color:#64748B;font-size:13px;padding:18px 8px;">Todavía no cargaste postes.<br>Usá <strong>Capturar mi ubicación</strong> o <strong>Clavar en mapa</strong>.</div>`;
@@ -1564,20 +1853,26 @@
           const card = document.createElement("div");
           card.className = "pole-item" + (editingIndex === idx ? " active" : "");
 
+          const prevId = segPrevIds[idx];
           let distBadge = `<span class="dist-pill" style="background:#EFF6FF;color:#1D4ED8;">Inicio</span>`;
-          if (idx > 0) {
+          if (prevId) {
             const d = segDistances[idx];
-            const warn = d > maxSpan || d < 2;
-            distBadge = `<span class="dist-pill ${warn ? "warn" : ""}">${warn ? "⚠ " : ""}+${d.toFixed(1)} m desde ${escapeHtml(state.poles[idx - 1].ID_Poste)}</span>`;
+            const warn = isIndependentMode() ? d < 2 : d > maxSpan || d < 2;
+            distBadge = `<span class="dist-pill ${warn ? "warn" : ""}">${warn ? "⚠ " : ""}+${d.toFixed(1)} m desde ${escapeHtml(prevId)}</span>`;
           }
+          const ramalTag =
+            p.Ramal && p.Ramal !== DEFAULT_RAMAL
+              ? `<span style="font-size:10.5px;font-weight:700;background:#E0F2FE;color:#0369A1;padding:2px 6px;border-radius:6px;">${escapeHtml(p.Ramal)}</span>`
+              : "";
 
           card.innerHTML = `
             <div class="pole-item-head">
-              <div class="pole-title">#${idx + 1} · ${escapeHtml(p.ID_Poste)}</div>
+              <div class="pole-title">#${idx + 1} · ${escapeHtml(p.ID_Poste)} ${ramalTag}</div>
               ${distBadge}
             </div>
             <div class="pole-meta">
-              <strong>${escapeHtml(p.Tipo_Estructura)}</strong> · ${escapeHtml(p.Luminaria)}<br>
+              <strong>${escapeHtml(p.Tipo_Estructura)}</strong> · ${escapeHtml(p.Funcion_Apoyo || DEFAULT_FUNCTION)} · ${escapeHtml(p.Luminaria)}<br>
+              ${p.Codigo_EDET ? `Chapa EDET: <strong>${escapeHtml(p.Codigo_EDET)}</strong> · ` : ""}${p.Puesta_Tierra ? "⚡ Con PAT<br>" : p.Codigo_EDET ? "<br>" : ""}
               ${p.Referencia_Esquina ? `Ref.: ${escapeHtml(p.Referencia_Esquina)}<br>` : ""}
               ${p.Observaciones ? `Obs.: ${escapeHtml(p.Observaciones)}<br>` : ""}
               <span style="font-family:monospace;font-size:11px;">${p.Latitud.toFixed(6)}, ${p.Longitud.toFixed(6)} · ${escapeHtml(p.Metodo_Captura || "Campo")}</span>
@@ -1602,6 +1897,8 @@
           if (btnUp) {
             btnUp.addEventListener("click", () => {
               [state.poles[idx - 1], state.poles[idx]] = [state.poles[idx], state.poles[idx - 1]];
+              if (editingIndex === idx) editingIndex = idx - 1;
+              else if (editingIndex === idx - 1) editingIndex = idx;
               normalizeOrder();
               saveState();
               renderAll();
@@ -1611,6 +1908,8 @@
           if (btnDown) {
             btnDown.addEventListener("click", () => {
               [state.poles[idx + 1], state.poles[idx]] = [state.poles[idx], state.poles[idx + 1]];
+              if (editingIndex === idx) editingIndex = idx + 1;
+              else if (editingIndex === idx + 1) editingIndex = idx;
               normalizeOrder();
               saveState();
               renderAll();
@@ -1620,7 +1919,11 @@
             if (!confirm(`¿Eliminar el poste ${p.ID_Poste}?`)) return;
             state.poles.splice(idx, 1);
             normalizeOrder();
-            if (editingIndex === idx) resetFormForNew();
+            if (editingIndex === idx) {
+              resetFormForNew();
+            } else if (editingIndex !== null && idx < editingIndex) {
+              editingIndex -= 1;
+            }
             saveState();
             renderAll();
             showToast(`Poste ${p.ID_Poste} eliminado`);
@@ -1653,26 +1956,28 @@
         el.formCoordsText.textContent = `${draftPoint.lat.toFixed(6)}, ${draftPoint.lon.toFixed(6)}`;
         el.formMethodBadge.textContent = draftPoint.metodo || "";
 
-        // Poste anterior de referencia
-        const prevIdx = editingIndex !== null ? editingIndex - 1 : state.poles.length - 1;
-        if (prevIdx < 0 || !state.poles[prevIdx]) {
+        const ramalName = getActiveRamal();
+        const prev = getPrevPoleForMeter(ramalName);
+        if (!prev) {
           el.spanMeter.className = "span-meter neutral";
-          el.spanMeterText.textContent = "Primer poste de la traza (Progresiva 0.0 m)";
+          el.spanMeterText.textContent = `Inicio de ramal "${ramalName}" (Progresiva 0.0 m)`;
           el.spanMeterVal.textContent = "0.0 m";
           return;
         }
 
-        const prev = state.poles[prevIdx];
         const dist = geodesicDistanceM(prev.Latitud, prev.Longitud, draftPoint.lat, draftPoint.lon);
-        const isWarn = dist > maxSpan || dist < 2.0;
+        const independent = isIndependentMode();
+        const isWarn = independent ? dist < 2.0 : dist > maxSpan || dist < 2.0;
 
-        el.spanMeter.className = "span-meter " + (isWarn ? "warn" : "");
-        if (dist > maxSpan) {
+        el.spanMeter.className = "span-meter " + (independent && !isWarn ? "neutral" : isWarn ? "warn" : "");
+        if (!independent && dist > maxSpan) {
           el.spanMeterText.textContent = `⚠ Distancia desde ${prev.ID_Poste} supera ${maxSpan} m`;
         } else if (dist < 2.0) {
           el.spanMeterText.textContent = `⚠ Muy cerca de ${prev.ID_Poste} (< 2 m)`;
+        } else if (independent) {
+          el.spanMeterText.textContent = `Distancia de referencia desde ${prev.ID_Poste}`;
         } else {
-          el.spanMeterText.textContent = `Distancia desde ${prev.ID_Poste}`;
+          el.spanMeterText.textContent = `Distancia desde ${prev.ID_Poste} (${ramalName})`;
         }
         el.spanMeterVal.textContent = `${dist.toFixed(1)} m`;
       }
@@ -1685,6 +1990,10 @@
           metodo,
         };
         el.inputPoleId.value = nextPoleId();
+        el.inputRamal.value = state.activeRamal || DEFAULT_RAMAL;
+        el.inputCodigoEdet.value = "";
+        selectedPat = false;
+        refreshPatButton();
         el.inputRefEsquina.value = "";
         el.inputObs.value = "";
         el.btnSavePole.textContent = "✓ Guardar poste en la obra";
@@ -1708,8 +2017,12 @@
           metodo: p.Metodo_Captura || "Campo",
         };
         el.inputPoleId.value = p.ID_Poste;
+        el.inputRamal.value = p.Ramal || DEFAULT_RAMAL;
+        el.inputCodigoEdet.value = p.Codigo_EDET || "";
         selectedEstructura = STRUCTURE_TYPES.includes(p.Tipo_Estructura) ? p.Tipo_Estructura : STRUCTURE_TYPES[0];
-        selectedLuminaria = LUMINAIRE_TYPES.includes(p.Luminaria) ? p.Luminaria : LUMINAIRE_TYPES[0];
+        selectedFuncion = normalizeFunction(p.Funcion_Apoyo);
+        selectedLuminaria = normalizeLuminaire(p.Luminaria);
+        selectedPat = Boolean(p.Puesta_Tierra);
         refreshFormChips();
         el.inputRefEsquina.value = p.Referencia_Esquina || "";
         el.inputObs.value = p.Observaciones || "";
@@ -1726,6 +2039,10 @@
         editingIndex = null;
         draftPoint = null;
         el.inputPoleId.value = nextPoleId();
+        el.inputRamal.value = state.activeRamal || DEFAULT_RAMAL;
+        el.inputCodigoEdet.value = "";
+        selectedPat = false;
+        refreshPatButton();
         el.inputRefEsquina.value = "";
         el.inputObs.value = "";
         el.btnSavePole.textContent = "✓ Guardar poste en la obra";
@@ -1736,19 +2053,36 @@
 
       el.btnCancelEdit.addEventListener("click", resetFormForNew);
 
+      el.inputRamal.addEventListener("input", () => {
+        state.activeRamal = el.inputRamal.value.trim() || DEFAULT_RAMAL;
+        saveState();
+        updateFormSpanMeter();
+        draftLayerGroup.clearLayers();
+        if (draftPoint && editingIndex === null) {
+          renderDraftLink();
+        }
+        updateLiveRangefinder();
+      });
+
       el.btnSavePole.addEventListener("click", () => {
         if (!draftPoint) {
           showToast("Primero capturá una ubicación por GPS o en el mapa", "warn");
           return;
         }
-        const poleId = el.inputPoleId.value.trim() || nextPoleId();
+        const { id: poleId, renamed } = ensureUniquePoleId(el.inputPoleId.value, editingIndex);
+        const ramalVal = el.inputRamal.value.trim() || DEFAULT_RAMAL;
+        state.activeRamal = ramalVal;
         const record = {
           Orden: editingIndex !== null ? editingIndex + 1 : state.poles.length + 1,
           ID_Poste: poleId,
+          Ramal: ramalVal,
           Latitud: draftPoint.lat,
           Longitud: draftPoint.lon,
           Tipo_Estructura: selectedEstructura,
+          Funcion_Apoyo: selectedFuncion,
           Luminaria: selectedLuminaria,
+          Codigo_EDET: el.inputCodigoEdet.value.trim(),
+          Puesta_Tierra: Boolean(selectedPat),
           Referencia_Esquina: el.inputRefEsquina.value.trim(),
           Observaciones: el.inputObs.value.trim(),
           Metodo_Captura: draftPoint.metodo || "Campo",
@@ -1756,10 +2090,10 @@
 
         if (editingIndex !== null) {
           state.poles[editingIndex] = record;
-          showToast(`Poste ${poleId} actualizado`, "success");
+          showToast(renamed ? `ID repetido: actualizado como ${poleId}` : `Poste ${poleId} actualizado`, "success");
         } else {
           state.poles.push(record);
-          showToast(`Poste ${poleId} guardado`, "success");
+          showToast(renamed ? `ID repetido: guardado como ${poleId}` : `Poste ${poleId} guardado`, "success");
         }
 
         normalizeOrder();
@@ -1932,11 +2266,22 @@
         el.rangefinderAcc.textContent = `±${acc.toFixed(1)} m`;
 
         if (state.poles.length > 0) {
-          const last = state.poles[state.poles.length - 1];
+          const activeRamal = getActiveRamal();
+          let last = null;
+          for (let i = state.poles.length - 1; i >= 0; i--) {
+            if ((state.poles[i].Ramal || DEFAULT_RAMAL) === activeRamal) {
+              last = state.poles[i];
+              break;
+            }
+          }
+          if (!last) last = state.poles[state.poles.length - 1];
           const d = geodesicDistanceM(last.Latitud, last.Longitud, lat, lon);
+          const independent = isIndependentMode();
           const maxSpan = Number(state.maxSpanM) || 35;
-          el.rangefinderPill.classList.toggle("warn", d > maxSpan);
-          el.rangefinderText.textContent = `📏 Desde ${last.ID_Poste}: ${d.toFixed(1)} m / ${maxSpan} m`;
+          el.rangefinderPill.classList.toggle("warn", !independent && d > maxSpan);
+          el.rangefinderText.textContent = independent
+            ? `📏 Desde ${last.ID_Poste}: ${d.toFixed(1)} m`
+            : `📏 Desde ${last.ID_Poste}: ${d.toFixed(1)} m / ${maxSpan} m`;
         } else {
           el.rangefinderPill.classList.remove("warn");
           el.rangefinderText.textContent = "📡 GPS en vivo activo";
@@ -1976,9 +2321,14 @@
             }
           },
           () => {
+            if (liveWatchId !== null) {
+              navigator.geolocation.clearWatch(liveWatchId);
+              liveWatchId = null;
+            }
+            lastLivePos = null;
+            updateLiveRangefinder();
             showToast("Sin permiso o señal GPS para seguimiento en vivo", "warn");
             el.btnLocateLive.classList.remove("active");
-            liveWatchId = null;
           },
           { enableHighAccuracy: true, maximumAge: 1000, timeout: 10000 }
         );
@@ -2037,7 +2387,8 @@
       el.inputObraName.addEventListener("input", () => {
         state.obra = el.inputObraName.value;
         saveState();
-        el.hudProjectName.textContent = `${state.obra || "Obra"} · ${state.poles.length} postes`;
+        const obraLabel = (state.obra || "").trim() || shortWorkTypeLabel(state.tipoObra);
+        el.hudProjectName.textContent = `${obraLabel} · ${state.poles.length} pts`;
       });
 
       el.inputOperador.addEventListener("input", () => {
@@ -2053,7 +2404,10 @@
       });
 
       el.btnNewProject.addEventListener("click", () => {
-        if (!confirm("¿Seguro que querés iniciar una Nueva Obra? Se borrarán los postes actuales guardados en este celular.")) {
+        if (!confirm("Paso 1/2: ¿Seguro que querés iniciar una Nueva Obra y vaciar los puntos actuales?")) {
+          return;
+        }
+        if (state.poles.length > 0 && !confirm(`Paso 2/2: Confirmá borrar los ${state.poles.length} puntos guardados en este celular. (Recomendamos exportar el .KML antes).`)) {
           return;
         }
         state = defaultState();
@@ -2062,6 +2416,9 @@
         el.inputMaxSpan.value = state.maxSpanM;
         saveState();
         resetFormForNew();
+        refreshWorkTypeChips();
+        buildWorkTypeModal();
+        el.workTypeModal.classList.add("visible");
         showToast("Nueva obra iniciada", "success");
       });
 
@@ -2086,6 +2443,13 @@
             state.operador = imported.operador;
             el.inputOperador.value = state.operador;
           }
+          if (imported.tipoObra) {
+            state.tipoObra = normalizeWorkType(imported.tipoObra);
+            state.tipoObraElegido = true;
+            state.maxSpanM = state.tipoObra === WORK_TYPE_MT ? 60 : state.tipoObra === WORK_TYPE_FIBER ? 50 : 35;
+            el.inputMaxSpan.value = state.maxSpanM;
+            refreshWorkTypeChips();
+          }
           normalizeOrder();
           saveState();
           resetFormForNew();
@@ -2100,9 +2464,13 @@
 
       function parseKmlText(xmlText) {
         const doc = new DOMParser().parseFromString(xmlText, "application/xml");
+        if (doc.getElementsByTagName("parsererror").length > 0) {
+          throw new Error("El archivo KML tiene sintaxis XML inválida.");
+        }
         const poles = [];
         let obra = "";
         let operador = "";
+        let tipoObra = "";
 
         const docNode = doc.getElementsByTagName("Document")[0];
         if (docNode) {
@@ -2115,6 +2483,7 @@
                   const val = valNode ? valNode.textContent.trim() : "";
                   if (key === "Nombre_Obra" && val) obra = val;
                   if (key === "Operador" && val) operador = val;
+                  if (key === "Tipo_Obra" && val) tipoObra = val;
                 }
               }
             }
@@ -2147,17 +2516,21 @@
           poles.push({
             Orden: Number(ext.Orden) || poles.length + 1,
             ID_Poste: ext.ID_Poste || rawName || `P${poles.length + 1}`,
+            Ramal: (ext.Ramal || DEFAULT_RAMAL).trim() || DEFAULT_RAMAL,
             Latitud: Number(lat.toFixed(6)),
             Longitud: Number(lon.toFixed(6)),
             Tipo_Estructura: STRUCTURE_TYPES.includes(ext.Tipo_Estructura) ? ext.Tipo_Estructura : STRUCTURE_TYPES[0],
-            Luminaria: LUMINAIRE_TYPES.includes(ext.Luminaria) ? ext.Luminaria : LUMINAIRE_TYPES[0],
+            Funcion_Apoyo: normalizeFunction(ext.Funcion_Apoyo),
+            Luminaria: normalizeLuminaire(ext.Luminaria),
+            Codigo_EDET: ext.Codigo_EDET || "",
+            Puesta_Tierra: String(ext.Puesta_Tierra || "").toLowerCase() === "true" || String(ext.Puesta_Tierra || "").toLowerCase() === "si",
             Referencia_Esquina: ext.Referencia_Esquina || "",
             Observaciones: ext.Observaciones || "",
             Metodo_Captura: ext.Metodo_Captura || "Importado KML",
           });
         }
         poles.sort((a, b) => a.Orden - b.Orden);
-        return { poles, obra, operador };
+        return { poles, obra, operador, tipoObra };
       }
 
       // =========================================================================
@@ -2171,8 +2544,14 @@
 
         const placemarksXml = state.poles
           .map((p) => {
+            const ramal = (p.Ramal || DEFAULT_RAMAL).trim() || DEFAULT_RAMAL;
+            const funcion = normalizeFunction(p.Funcion_Apoyo);
+            const codEdet = String(p.Codigo_EDET || "").trim();
+            const hasPat = Boolean(p.Puesta_Tierra);
             const desc =
-              `Orden: ${p.Orden} | Estructura: ${p.Tipo_Estructura} | Luminaria: ${p.Luminaria}` +
+              `Orden: ${p.Orden} | Ramal: ${ramal} | Estructura: ${p.Tipo_Estructura} | Función: ${funcion} | Luminaria: ${p.Luminaria}` +
+              (codEdet ? ` | Chapa EDET: ${codEdet}` : "") +
+              (hasPat ? " | PAT: Sí" : "") +
               (p.Referencia_Esquina ? ` | Ref: ${p.Referencia_Esquina}` : "") +
               (p.Observaciones ? ` | Obs: ${p.Observaciones}` : "") +
               ` | Captura: ${p.Metodo_Captura || "Campo"}`;
@@ -2183,8 +2562,12 @@
         <ExtendedData>
           <Data name="Orden"><value>${escapeXml(p.Orden)}</value></Data>
           <Data name="ID_Poste"><value>${escapeXml(p.ID_Poste)}</value></Data>
+          <Data name="Ramal"><value>${escapeXml(ramal)}</value></Data>
           <Data name="Tipo_Estructura"><value>${escapeXml(p.Tipo_Estructura)}</value></Data>
+          <Data name="Funcion_Apoyo"><value>${escapeXml(funcion)}</value></Data>
           <Data name="Luminaria"><value>${escapeXml(p.Luminaria)}</value></Data>
+          <Data name="Codigo_EDET"><value>${escapeXml(codEdet)}</value></Data>
+          <Data name="Puesta_Tierra"><value>${hasPat ? "true" : "false"}</value></Data>
           <Data name="Referencia_Esquina"><value>${escapeXml(p.Referencia_Esquina || "")}</value></Data>
           <Data name="Observaciones"><value>${escapeXml(p.Observaciones || "")}</value></Data>
           <Data name="Metodo_Captura"><value>${escapeXml(p.Metodo_Captura || "Campo")}</value></Data>
@@ -2196,33 +2579,46 @@
           })
           .join("\n");
 
-        const lineCoords = state.poles
-          .map((p) => `${p.Longitud.toFixed(6)},${p.Latitud.toFixed(6)},0`)
-          .join(" ");
-
-        const lineSection =
-          state.poles.length >= 2
-            ? `    <Folder>
-      <name>Tendido</name>
-      <Placemark>
-        <name>Traza ${escapeXml(obraTitle)}</name>
+        let lineSection = "";
+        if (!isIndependentMode() && state.poles.length >= 2) {
+          const branches = new Map();
+          for (const p of state.poles) {
+            const r = (p.Ramal || DEFAULT_RAMAL).trim() || DEFAULT_RAMAL;
+            if (!branches.has(r)) branches.set(r, []);
+            branches.get(r).push(p);
+          }
+          const branchPlacemarks = [];
+          for (const [ramal, bPoles] of branches.entries()) {
+            if (bPoles.length < 2) continue;
+            const lineCoords = bPoles
+              .map((p) => `${p.Longitud.toFixed(6)},${p.Latitud.toFixed(6)},0`)
+              .join(" ");
+            branchPlacemarks.push(`      <Placemark>
+        <name>${escapeXml(`Traza ${obraTitle} (${ramal})`)}</name>
         <styleUrl>#lineStyle</styleUrl>
         <LineString>
           <tessellate>1</tessellate>
           <coordinates>${lineCoords}</coordinates>
         </LineString>
-      </Placemark>
-    </Folder>`
-            : "";
+      </Placemark>`);
+          }
+          if (branchPlacemarks.length > 0) {
+            lineSection = `    <Folder>
+      <name>Tendido</name>
+${branchPlacemarks.join("\n")}
+    </Folder>`;
+          }
+        }
 
         return `<?xml version="1.0" encoding="UTF-8"?>
 <kml xmlns="http://www.opengis.net/kml/2.2">
   <Document>
     <name>${escapeXml(obraTitle)}</name>
-    <description>${escapeXml(`Relevamiento generado con GeoPoste Campo | Operador: ${operador || "-"} | Fecha: ${today}`)}</description>
+    <description>${escapeXml(`Relevamiento generado con GeoPoste Campo | Tipo: ${state.tipoObra} | Operador: ${operador || "-"} | Fecha: ${today}`)}</description>
     <ExtendedData>
       <Data name="Nombre_Obra"><value>${escapeXml(obraTitle)}</value></Data>
       <Data name="Operador"><value>${escapeXml(operador)}</value></Data>
+      <Data name="Tipo_Obra"><value>${escapeXml(state.tipoObra)}</value></Data>
       <Data name="Fecha"><value>${escapeXml(today)}</value></Data>
       <Data name="App_Origen"><value>GeoPoste Campo</value></Data>
     </ExtendedData>
@@ -2329,10 +2725,23 @@ ${lineSection}
       // =========================================================================
       // ARRANQUE INICIAL
       // =========================================================================
+      refreshWorkTypeChips();
+      buildWorkTypeModal();
       refreshFormChips();
       el.inputPoleId.value = nextPoleId();
+      el.inputRamal.value = state.activeRamal || DEFAULT_RAMAL;
       updateFormSpanMeter();
       renderAll();
+
+      if ("serviceWorker" in navigator && (location.protocol === "https:" || location.protocol === "http:")) {
+        window.addEventListener("load", () => {
+          navigator.serviceWorker.register("./sw.js").catch(() => {});
+        });
+      }
+
+      if (!state.tipoObraElegido && state.poles.length === 0) {
+        el.workTypeModal.classList.add("visible");
+      }
 
       if (state.poles.length >= 2) {
         const bounds = L.latLngBounds(state.poles.map((p) => [p.Latitud, p.Longitud]));
