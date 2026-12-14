@@ -1,0 +1,20 @@
+{
+  "name": "GeoPoste Campo — Relevamiento de Postes",
+  "short_name": "GeoPoste Campo",
+  "description": "Captura GPS promediada y replanteo satelital offline de postes, alumbrado público y fibra óptica.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0F172A",
+  "theme_color": "#0F172A",
+  "lang": "es-AR",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
