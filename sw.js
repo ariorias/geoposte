@@ -1,13 +1,25 @@
 /* GeoPoste Campo — Service Worker para operación offline en campo */
-const APP_CACHE = "geoposte-campo-app-v2";
+const APP_CACHE = "geoposte-campo-app-v10";
 const TILE_CACHE = "geoposte-campo-tiles-v1";
 const MAX_TILES = 300;
 
 const CORE_ASSETS = [
   "./",
   "./index.html",
+  "./styles.css",
   "./manifest.json",
   "./icon.svg",
+  "./js/config.js",
+  "./js/storage.js",
+  "./js/geodesy.js",
+  "./js/map_init.js",
+  "./js/crosshair.js",
+  "./js/quick_strip.js",
+  "./js/gps.js",
+  "./js/editor.js",
+  "./js/render.js",
+  "./js/follow_nav.js",
+  "./js/kml_io.js",
   "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css",
   "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js",
 ];
@@ -78,11 +90,31 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  // Archivos de la app (mismo origen): network-first para recibir mejoras al instante en GitHub Pages, con fallback offline
+  if (url.origin === self.location.origin) {
+    event.respondWith(
+      caches.open(APP_CACHE).then((cache) =>
+        fetch(req)
+          .then((resp) => {
+            if (resp && resp.ok) {
+              cache.put(req, resp.clone()).catch(() => {});
+            }
+            return resp;
+          })
+          .catch(() =>
+            cache.match(req).then((cached) => cached || (req.mode === "navigate" ? cache.match("./index.html") : undefined))
+          )
+      )
+    );
+    return;
+  }
+
+  // Leaflet CDN y recursos externos: cache-first para máximo rendimiento en campo
   event.respondWith(
     caches.match(req).then((cached) => {
       if (cached) return cached;
       return fetch(req).then((resp) => {
-        if (resp && resp.ok && (url.origin === self.location.origin || url.hostname === "unpkg.com")) {
+        if (resp && resp.ok && url.hostname === "unpkg.com") {
           const copy = resp.clone();
           caches.open(APP_CACHE).then((cache) => cache.put(req, copy)).catch(() => {});
         }
