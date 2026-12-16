@@ -187,6 +187,35 @@ el.btnEditInsertAfter.addEventListener("click", () => {
   enterInsertAfterMode(idx);
 });
 
+function applyEditEquipmentTo(scope) {
+  if (editingIndex === null || !editDraft) return;
+  const current = state.poles[editingIndex];
+  const source = {
+    Luminaria: editDraft.Luminaria,
+    Brazo: formatBrazo(editDraft.brazoMode, editDraft.brazoLen),
+    Altura_m: normalizeAltura(editDraft.Altura_m),
+  };
+  const ramalName = el.editRamal.value.trim() || current.Ramal || DEFAULT_RAMAL;
+  const res = applyBulkEquipment(state.poles, source, scope, ramalName);
+  const where = scope === "ramal" ? `el ramal "${ramalName}"` : "todos los puntos";
+  if (res.count === 0) {
+    showToast("No hay puntos para modificar en ese alcance");
+    return;
+  }
+  const msg = `¿Copiar luminaria (${source.Luminaria}), brazo (${source.Brazo}) y altura (${source.Altura_m || "—"}) a ${where}? Se modifican ${res.count} puntos.`;
+  if (!confirm(msg)) return;
+  res.poles.forEach((p, i) => {
+    state.poles[i] = p;
+  });
+  saveState();
+  closeDrawers(true);
+  renderAll();
+  showToast(`✓ ${res.count} puntos actualizados`, "success");
+}
+
+el.btnEditApplyRamal.addEventListener("click", () => applyEditEquipmentTo("ramal"));
+el.btnEditApplyAll.addEventListener("click", () => applyEditEquipmentTo("todos"));
+
 el.btnEditSave.addEventListener("click", () => {
   if (editingIndex === null || !editDraft) return;
   const { id: finalId, renamed } = ensureUniquePoleId(el.editPoleId.value, editingIndex);

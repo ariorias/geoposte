@@ -102,6 +102,8 @@ const el = {
   chipsEditLumFull: document.getElementById("chipsEditLumFull"),
   editObs: document.getElementById("editObs"),
   btnEditInsertAfter: document.getElementById("btnEditInsertAfter"),
+  btnEditApplyRamal: document.getElementById("btnEditApplyRamal"),
+  btnEditApplyAll: document.getElementById("btnEditApplyAll"),
   btnEditRelocate: document.getElementById("btnEditRelocate"),
   btnEditSave: document.getElementById("btnEditSave"),
   btnEditDelete: document.getElementById("btnEditDelete"),
