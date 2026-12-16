@@ -1,5 +1,5 @@
 /* GeoPoste Campo — Service Worker para operación offline en campo */
-const APP_CACHE = "geoposte-campo-app-v11";
+const APP_CACHE = "geoposte-campo-app-v12";
 const TILE_CACHE = "geoposte-campo-tiles-v1";
 const MAX_TILES = 300;
 

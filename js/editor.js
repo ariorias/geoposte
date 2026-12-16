@@ -9,6 +9,9 @@ function startEditPole(idx) {
   if (relocatingIndex !== null || insertingAfterIndex !== null) {
     exitSpecialMode();
   }
+  // Abrir primero: openDrawer() → closeDrawers() anula editingIndex/editDraft, así que
+  // el estado de edición debe crearse DESPUÉS de abrir el cajón (si no, nada responde).
+  openDrawer("drawerEdit");
   editingIndex = idx;
   const parsedBz = parseBrazo(p.Brazo);
   editDraft = {
@@ -41,7 +44,6 @@ function startEditPole(idx) {
   refreshEditDrawerChips();
   renderAll();
   map.panTo([p.Latitud, p.Longitud]);
-  openDrawer("drawerEdit");
 }
 
 function refreshEditPatAndCodeLabel() {

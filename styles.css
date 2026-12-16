@@ -642,7 +642,17 @@ html, body {
 }
 
 .drawer.drawer-edit {
-  max-height: 74vh;
+  max-height: 88vh;
+  max-height: 88dvh;
+}
+
+/* Sombras que avisan que hay más campos al deslizar dentro de la ficha de edición */
+.drawer-edit .drawer-body {
+  background:
+    linear-gradient(#ffffff 30%, rgba(255, 255, 255, 0)) top / 100% 28px no-repeat local,
+    linear-gradient(rgba(255, 255, 255, 0), #ffffff 70%) bottom / 100% 28px no-repeat local,
+    radial-gradient(farthest-side at 50% 0, rgba(15, 23, 42, 0.28), rgba(15, 23, 42, 0)) top / 100% 9px no-repeat scroll,
+    radial-gradient(farthest-side at 50% 100%, rgba(15, 23, 42, 0.28), rgba(15, 23, 42, 0)) bottom / 100% 9px no-repeat scroll;
 }
 
 .drawer-header {
